@@ -1,0 +1,73 @@
+{
+  "name": "LifeLoop AI — Weekly Project Report",
+  "flow": [
+    {
+      "id": 1,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "mapper": {
+        "url": "https://rrfmmiersluacafenpex.supabase.co/functions/v1/weekly-project-report",
+        "method": "GET",
+        "headers": [
+          {
+            "name": "x-report-secret",
+            "value": "{{connection.report_automation_secret}}"
+          }
+        ],
+        "parseResponse": true
+      }
+    },
+    {
+      "id": 2,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "filter": {
+        "name": "Require valid report_markdown and file_name",
+        "conditions": [
+          [
+            {
+              "a": "{{1.statusCode}}",
+              "b": "200",
+              "o": "number:equal"
+            },
+            {
+              "a": "{{1.data.report_markdown}}",
+              "o": "exist"
+            },
+            {
+              "a": "{{1.data.file_name}}",
+              "o": "exist"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "module": "google-docs:createDocument",
+      "version": 1,
+      "mapper": {
+        "name": "{{1.data.file_name}}",
+        "content": "{{1.data.report_markdown}}",
+        "destination": "shared_drive",
+        "folderId": "<SELECT_SHARED_DRIVE_FOLDER_IN_MAKE>"
+      }
+    }
+  ],
+  "metadata": {
+    "version": 1,
+    "scenario": {
+      "team": "My Team",
+      "roundtrips": 1,
+      "maxErrors": 1,
+      "autoCommit": true
+    },
+    "scheduling": {
+      "type": "indefinitely",
+      "interval": 604800,
+      "time": "09:00",
+      "days": [1],
+      "timezone": "Asia/Kolkata"
+    }
+  }
+}

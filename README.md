@@ -32,3 +32,17 @@ LifeLoop AI automatically detects configured credentials at startup:
 - **Database (`supabase/migrations/`):** PostgreSQL schema with `timestamptz`, foreign keys to `auth.users(id) ON DELETE CASCADE`, `updated_at` triggers, auto-profile signup trigger, and strict RLS policies (`auth.uid() = user_id`).
 - **Gemini AI (`supabase/functions/ai-assistant` & `server/gemini.ts`):** Uses `gemini-2.5-flash` via the official REST API with function declarations, Zod argument validation, timezone-aware date resolution, and one-click Undo cards.
 - **Automation (`docs/MAKE_SETUP.md`):** HMAC-SHA256 signed webhooks on reminder creation, protected polling endpoints (`due-reminders`, `mark-reminder-sent`) with atomic duplicate-send protection (`sent_at IS NULL`), and an in-app fallback scheduler when Make.com is not configured.
+
+## Weekly Project Report Automation (`docs/WEEKLY_REPORT_AUTOMATION.md`)
+LifeLoop AI includes an append-only `public.project_updates` development log and two Edge Functions for automated Monday morning (`09:00 Asia/Kolkata`) Google Docs reporting in Make.com (**My Team**):
+- `supabase/functions/record-project-update` (`POST`, requires `PROJECT_UPDATE_INGEST_SECRET` via `x-ingest-secret` or `Bearer` token)
+- `supabase/functions/weekly-project-report` (`GET`, requires distinct `REPORT_AUTOMATION_SECRET` via `x-report-secret`)
+
+Deploy and configure secrets with:
+```bash
+supabase secrets set \
+  PROJECT_UPDATE_INGEST_SECRET="<random-ingest-secret>" \
+  REPORT_AUTOMATION_SECRET="<different-random-report-secret>"
+supabase functions deploy record-project-update --no-verify-jwt
+supabase functions deploy weekly-project-report --no-verify-jwt
+```

@@ -8,3 +8,9 @@ verify_jwt = false
 
 [functions.mark-reminder-sent]
 verify_jwt = false
+
+[functions.record-project-update]
+verify_jwt = false
+
+[functions.weekly-project-report]
+verify_jwt = false
