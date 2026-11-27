@@ -18,6 +18,7 @@ supabase/.env
 
 # Local runtime state
 server/data/
+supabase/.temp/
 *.tsbuildinfo
 
 # Logs & OS
