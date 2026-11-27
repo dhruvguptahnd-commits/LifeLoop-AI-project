@@ -1,0 +1,10 @@
+project_id = "lifeloop-ai"
+
+[functions.ai-assistant]
+verify_jwt = true
+
+[functions.due-reminders]
+verify_jwt = false
+
+[functions.mark-reminder-sent]
+verify_jwt = false
