@@ -78,6 +78,7 @@ export function App() {
                       >
                         <Route path="/dashboard" element={<DashboardPage />} />
                         <Route path="/tasks" element={<TasksPage />} />
+                        <Route path="/reminders" element={<TasksPage />} />
                         <Route path="/shopping" element={<ShoppingPage />} />
                         <Route path="/bills" element={<BillsPage />} />
                         <Route path="/assistant" element={<AssistantPage />} />

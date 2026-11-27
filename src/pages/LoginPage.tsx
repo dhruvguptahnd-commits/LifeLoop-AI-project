@@ -16,7 +16,7 @@ type LoginFormValues = {
 export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const { signIn, enterDemoMode, mode } = useAuth();
+  const { signIn, enterDemoMode, mode, missingConfigReason } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -177,8 +177,8 @@ export function LoginPage() {
           {mode === 'demo' && (
             <div className="pt-3 border-t border-ll-border space-y-2.5">
               <p className="text-xs text-ll-muted">
-                Supabase cloud credentials are not configured in this environment. Launch the exhibition-ready Demo Mode
-                with local persistence and live Gemini AI:
+                {missingConfigReason || 'Supabase cloud credentials are not configured in this environment.'} Launch
+                Demo Mode with local persistence and live Gemini AI:
               </p>
               <button
                 type="button"

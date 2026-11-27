@@ -129,13 +129,14 @@ async function checkGeminiHealth(force = false): Promise<{
 
 app.get('/api/health', async (req, res) => {
   const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
-  const supabaseAnon = process.env.VITE_SUPABASE_ANON_KEY?.trim();
+  const supabaseKey =
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || process.env.VITE_SUPABASE_ANON_KEY?.trim();
   const makeWebhook = process.env.MAKE_WEBHOOK_URL?.trim();
 
   const gemini = await checkGeminiHealth(req.query.refresh === '1');
 
   const health: IntegrationHealth = {
-    supabase: supabaseUrl && supabaseAnon
+    supabase: supabaseUrl && supabaseKey && !supabaseKey.includes('your-supabase-')
       ? { status: 'connected', mode: 'full', detail: 'Supabase Cloud credentials configured' }
       : {
           status: 'not_configured',

@@ -33,7 +33,15 @@ export function RegisterPage() {
   const onSubmit = async (values: RegisterValues) => {
     setServerMessage(null);
     try {
-      await signUp(values.display_name, values.email, values.password);
+      const result = await signUp(values.display_name, values.email, values.password);
+      if (result.needsEmailConfirmation) {
+        const msg =
+          result.message ||
+          'Account created! Please check your email inbox to confirm your address before signing in.';
+        setServerMessage(msg);
+        pushToast({ kind: 'info', title: 'Confirm your email', description: msg });
+        return;
+      }
       pushToast({ kind: 'success', title: 'Workspace ready!', description: `Welcome, ${values.display_name}` });
       navigate('/dashboard', { replace: true });
     } catch (err) {
