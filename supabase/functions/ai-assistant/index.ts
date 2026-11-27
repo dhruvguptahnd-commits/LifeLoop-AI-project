@@ -269,7 +269,7 @@ Deno.serve(async (req) => {
         } else {
           const { data, error } = await supabase
             .from('tasks')
-            .insert({ ...valid.data, user_id: userId, completed: false })
+            .insert({ ...valid.data, user_id: userId, status: 'pending' })
             .select()
             .single();
           if (error) {
@@ -324,7 +324,7 @@ Deno.serve(async (req) => {
             name: item.name,
             quantity: item.quantity,
             category: item.category,
-            purchased: false,
+            is_purchased: false,
           }));
           const { data, error } = await supabase.from('shopping_items').insert(rows).select();
           if (error) {
@@ -347,7 +347,7 @@ Deno.serve(async (req) => {
           .from('tasks')
           .select('id, title, priority, due_at, category')
           .eq('user_id', userId)
-          .eq('completed', false)
+          .eq('status', 'pending')
           .order('due_at', { ascending: true, nullsFirst: false })
           .limit(20);
         toolResult = error ? { ok: false, error: error.message } : { ok: true, tasks: data };
@@ -359,10 +359,10 @@ Deno.serve(async (req) => {
         });
       } else if (fnName === 'summarize_upcoming_activities') {
         const [tasksRes, remRes, shopRes, billsRes] = await Promise.all([
-          supabase.from('tasks').select('title, priority, due_at').eq('user_id', userId).eq('completed', false).limit(15),
+          supabase.from('tasks').select('title, priority, due_at').eq('user_id', userId).eq('status', 'pending').limit(15),
           supabase.from('reminders').select('title, remind_at, status').eq('user_id', userId).neq('status', 'sent').limit(15),
-          supabase.from('shopping_items').select('name, quantity').eq('user_id', userId).eq('purchased', false).limit(15),
-          supabase.from('bills').select('title, amount, due_date').eq('user_id', userId).eq('paid', false).limit(10),
+          supabase.from('shopping_items').select('name, quantity').eq('user_id', userId).eq('is_purchased', false).limit(15),
+          supabase.from('bills').select('title, amount, due_date').eq('user_id', userId).eq('is_paid', false).limit(10),
         ]);
         toolResult = {
           ok: true,

@@ -29,6 +29,110 @@ export interface WorkspaceData {
   notification_log: NotificationLog[];
 }
 
+// --- Live Supabase Row Mappers (reconciles DB columns with UI types) ---
+interface DbTaskRow {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  priority: TaskPriority;
+  category?: string | null;
+  due_at: string | null;
+  status: 'pending' | 'completed';
+  completed_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+interface DbShoppingRow {
+  id: string;
+  user_id: string;
+  name: string;
+  quantity: number;
+  category?: string | null;
+  is_purchased: boolean;
+  purchased_at?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+interface DbBillRow {
+  id: string;
+  user_id: string;
+  title: string;
+  category: string;
+  amount: number | string;
+  bill_date?: string | null;
+  due_date: string | null;
+  is_paid: boolean;
+  paid_at?: string | null;
+  notes?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+function toIsoDateOrTimestamp(val: string | null | undefined, fallback: string): string {
+  if (!val) return fallback;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return `${val}T12:00:00.000Z`;
+  return val;
+}
+
+function toPgDate(val: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return new Date().toISOString().slice(0, 10);
+  return d.toISOString().slice(0, 10);
+}
+
+function mapDbTask(row: DbTaskRow): Task {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    title: row.title,
+    description: row.description ?? null,
+    priority: row.priority,
+    category: row.category || 'Personal',
+    due_at: row.due_at ?? null,
+    completed: row.status === 'completed',
+    completed_at: row.completed_at ?? null,
+    created_at: row.created_at,
+    updated_at: row.updated_at || row.created_at,
+  };
+}
+
+function mapDbShopping(row: DbShoppingRow): ShoppingItem {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    name: row.name,
+    quantity: Number(row.quantity) || 1,
+    category: row.category || 'Groceries',
+    purchased: Boolean(row.is_purchased),
+    purchased_at: row.purchased_at ?? null,
+    created_at: row.created_at,
+    updated_at: row.updated_at || row.created_at,
+  };
+}
+
+function mapDbBill(row: DbBillRow): Bill {
+  const dueIso = toIsoDateOrTimestamp(row.due_date, row.created_at);
+  const billIso = toIsoDateOrTimestamp(row.bill_date, dueIso);
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    title: row.title,
+    category: row.category || 'Other',
+    amount: Number(row.amount || 0),
+    bill_date: billIso,
+    due_date: dueIso,
+    paid: Boolean(row.is_paid),
+    paid_at: row.paid_at ?? null,
+    notes: row.notes ?? null,
+    created_at: row.created_at,
+    updated_at: row.updated_at || row.created_at,
+  };
+}
+
 function getDefaultDemoWorkspace(): WorkspaceData {
   const now = Date.now();
   const hour = 3600 * 1000;
@@ -124,7 +228,7 @@ export async function fetchIntegrationHealth(): Promise<IntegrationHealth> {
           },
       gemini: {
         status: 'error',
-        model: 'gemini-2.5-flash',
+        model: 'gemini-3.5-flash',
         detail: 'Local AI proxy server unreachable on port 8787',
       },
       make: {
@@ -137,33 +241,48 @@ export async function fetchIntegrationHealth(): Promise<IntegrationHealth> {
 
 export async function fetchWorkspace(userId?: string): Promise<WorkspaceData> {
   if (isSupabaseConfigured && supabase && userId) {
-    const [profileRes, tasksRes, remRes, shopRes, billsRes, logsRes] = await Promise.all([
+    const [profileRes, tasksRes, remRes, shopRes, billsRes, logsRes, authRes] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
       supabase.from('tasks').select('*').order('created_at', { ascending: false }),
       supabase.from('reminders').select('*').order('remind_at', { ascending: true }),
       supabase.from('shopping_items').select('*').order('created_at', { ascending: false }),
       supabase.from('bills').select('*').order('due_date', { ascending: true }),
       supabase.from('notification_log').select('*').order('sent_at', { ascending: false }).limit(50),
+      supabase.auth.getUser(),
     ]);
 
-    const { data: authUser } = await supabase.auth.getUser();
-    const profile: UserProfile = profileRes.data ?? {
+    if (tasksRes.error) throw new Error(tasksRes.error.message);
+    if (shopRes.error) throw new Error(shopRes.error.message);
+    if (billsRes.error) throw new Error(billsRes.error.message);
+
+    const authUser = authRes.data.user;
+    const rawProfile = profileRes.data as Partial<UserProfile> | null;
+    const profile: UserProfile = {
       id: userId,
-      email: authUser.user?.email ?? '',
-      display_name: authUser.user?.user_metadata?.display_name ?? 'LifeLoop User',
-      timezone: getLocalTimezone(),
-      currency: 'USD',
-      theme: 'light',
-      notification_prefs: { inApp: true, emailMake: true, dailyDigest: false },
-      created_at: new Date().toISOString(),
+      email: authUser?.email ?? '',
+      display_name:
+        rawProfile?.display_name ||
+        (authUser?.user_metadata?.display_name as string | undefined) ||
+        authUser?.email?.split('@')[0] ||
+        'LifeLoop User',
+      timezone: rawProfile?.timezone || getLocalTimezone(),
+      currency: rawProfile?.currency || 'USD',
+      theme: rawProfile?.theme === 'dark' ? 'dark' : 'light',
+      notification_prefs: rawProfile?.notification_prefs ?? {
+        inApp: true,
+        emailMake: true,
+        dailyDigest: false,
+      },
+      created_at: rawProfile?.created_at || new Date().toISOString(),
+      updated_at: rawProfile?.updated_at,
     };
 
     return {
-      profile: { ...profile, email: authUser.user?.email ?? profile.email ?? '' },
-      tasks: (tasksRes.data ?? []) as Task[],
+      profile,
+      tasks: ((tasksRes.data ?? []) as DbTaskRow[]).map(mapDbTask),
       reminders: (remRes.data ?? []) as Reminder[],
-      shopping_items: (shopRes.data ?? []) as ShoppingItem[],
-      bills: (billsRes.data ?? []) as Bill[],
+      shopping_items: ((shopRes.data ?? []) as DbShoppingRow[]).map(mapDbShopping),
+      bills: ((billsRes.data ?? []) as DbBillRow[]).map(mapDbBill),
       notification_log: (logsRes.data ?? []) as NotificationLog[],
     };
   }
@@ -184,12 +303,15 @@ export async function updateUserProfile(
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase
       .from('profiles')
-      .update(updates)
-      .eq('id', userId)
+      .upsert({ id: userId, ...updates }, { onConflict: 'id' })
       .select()
       .single();
     if (error) throw new Error(error.message);
-    return data as UserProfile;
+    const { data: authData } = await supabase.auth.getUser();
+    return {
+      ...(data as UserProfile),
+      email: authData.user?.email ?? '',
+    };
   }
 
   try {
@@ -213,11 +335,19 @@ export async function createTask(
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase
       .from('tasks')
-      .insert({ ...input, user_id: userId, completed: false })
+      .insert({
+        user_id: userId,
+        title: input.title,
+        description: input.description ?? null,
+        priority: input.priority,
+        category: input.category || 'Personal',
+        due_at: input.due_at ?? null,
+        status: 'pending',
+      })
       .select()
       .single();
     if (error) throw new Error(error.message);
-    return data as Task;
+    return mapDbTask(data as DbTaskRow);
   }
 
   try {
@@ -249,15 +379,20 @@ export async function updateTask(
   patch: Partial<Pick<Task, 'title' | 'description' | 'priority' | 'category' | 'due_at' | 'completed'>>,
 ): Promise<Task> {
   if (isSupabaseConfigured && supabase) {
-    const payload = {
-      ...patch,
-      ...(typeof patch.completed === 'boolean'
-        ? { completed_at: patch.completed ? new Date().toISOString() : null }
-        : {}),
-    };
+    const payload: Record<string, unknown> = {};
+    if (patch.title !== undefined) payload.title = patch.title;
+    if (patch.description !== undefined) payload.description = patch.description;
+    if (patch.priority !== undefined) payload.priority = patch.priority;
+    if (patch.category !== undefined) payload.category = patch.category;
+    if (patch.due_at !== undefined) payload.due_at = patch.due_at;
+    if (typeof patch.completed === 'boolean') {
+      payload.status = patch.completed ? 'completed' : 'pending';
+      payload.completed_at = patch.completed ? new Date().toISOString() : null;
+    }
+
     const { data, error } = await supabase.from('tasks').update(payload).eq('id', taskId).select().single();
     if (error) throw new Error(error.message);
-    return data as Task;
+    return mapDbTask(data as DbTaskRow);
   }
 
   try {
@@ -395,11 +530,17 @@ export async function createShoppingItem(
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase
       .from('shopping_items')
-      .insert({ ...input, user_id: userId, purchased: false })
+      .insert({
+        user_id: userId,
+        name: input.name,
+        quantity: input.quantity,
+        category: input.category || 'Groceries',
+        is_purchased: false,
+      })
       .select()
       .single();
     if (error) throw new Error(error.message);
-    return data as ShoppingItem;
+    return mapDbShopping(data as DbShoppingRow);
   }
 
   try {
@@ -429,12 +570,15 @@ export async function updateShoppingItem(
   patch: Partial<Pick<ShoppingItem, 'name' | 'quantity' | 'category' | 'purchased'>>,
 ): Promise<ShoppingItem> {
   if (isSupabaseConfigured && supabase) {
-    const payload = {
-      ...patch,
-      ...(typeof patch.purchased === 'boolean'
-        ? { purchased_at: patch.purchased ? new Date().toISOString() : null }
-        : {}),
-    };
+    const payload: Record<string, unknown> = {};
+    if (patch.name !== undefined) payload.name = patch.name;
+    if (patch.quantity !== undefined) payload.quantity = patch.quantity;
+    if (patch.category !== undefined) payload.category = patch.category;
+    if (typeof patch.purchased === 'boolean') {
+      payload.is_purchased = patch.purchased;
+      payload.purchased_at = patch.purchased ? new Date().toISOString() : null;
+    }
+
     const { data, error } = await supabase
       .from('shopping_items')
       .update(payload)
@@ -442,7 +586,7 @@ export async function updateShoppingItem(
       .select()
       .single();
     if (error) throw new Error(error.message);
-    return data as ShoppingItem;
+    return mapDbShopping(data as DbShoppingRow);
   }
 
   try {
@@ -501,14 +645,20 @@ export async function createBill(
     const { data, error } = await supabase
       .from('bills')
       .insert({
-        ...input,
         user_id: userId,
+        title: input.title,
+        category: input.category,
+        amount: input.amount,
+        bill_date: toPgDate(input.bill_date),
+        due_date: toPgDate(input.due_date),
+        is_paid: input.paid,
         paid_at: input.paid ? new Date().toISOString() : null,
+        notes: input.notes ?? null,
       })
       .select()
       .single();
     if (error) throw new Error(error.message);
-    return data as Bill;
+    return mapDbBill(data as DbBillRow);
   }
 
   try {
@@ -541,13 +691,21 @@ export async function updateBill(
   patch: Partial<Pick<Bill, 'title' | 'category' | 'amount' | 'bill_date' | 'due_date' | 'paid' | 'notes'>>,
 ): Promise<Bill> {
   if (isSupabaseConfigured && supabase) {
-    const payload = {
-      ...patch,
-      ...(typeof patch.paid === 'boolean' ? { paid_at: patch.paid ? new Date().toISOString() : null } : {}),
-    };
+    const payload: Record<string, unknown> = {};
+    if (patch.title !== undefined) payload.title = patch.title;
+    if (patch.category !== undefined) payload.category = patch.category;
+    if (patch.amount !== undefined) payload.amount = patch.amount;
+    if (patch.bill_date !== undefined) payload.bill_date = toPgDate(patch.bill_date);
+    if (patch.due_date !== undefined) payload.due_date = toPgDate(patch.due_date);
+    if (patch.notes !== undefined) payload.notes = patch.notes;
+    if (typeof patch.paid === 'boolean') {
+      payload.is_paid = patch.paid;
+      payload.paid_at = patch.paid ? new Date().toISOString() : null;
+    }
+
     const { data, error } = await supabase.from('bills').update(payload).eq('id', billId).select().single();
     if (error) throw new Error(error.message);
-    return data as Bill;
+    return mapDbBill(data as DbBillRow);
   }
 
   try {
@@ -599,9 +757,11 @@ export async function sendAssistantMessage(params: {
       'ai-assistant',
       { body: { message: params.message, history: params.history } },
     );
-    if (error) throw new Error(error.message);
-    if (!data) throw new Error('Empty response from AI assistant.');
-    return data;
+    if (!error && data) {
+      return data;
+    }
+    // If Edge Function isn't deployed yet on cloud project, surface clear message rather than silent demo fallback
+    throw new Error(error?.message || 'AI Assistant Edge Function unavailable.');
   }
 
   return await apiJson<{ reply: string; actions: AIProposedAction[] }>('/api/ai/chat', {
