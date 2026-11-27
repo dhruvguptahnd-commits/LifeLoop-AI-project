@@ -1,0 +1,66 @@
+{
+  "name": "LifeLoop AI — Workflow 2 (Scheduled Due Reminders Poller)",
+  "flow": [
+    {
+      "id": 1,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "mapper": {
+        "url": "https://<YOUR_PROJECT_REF>.supabase.co/functions/v1/due-reminders",
+        "method": "GET",
+        "headers": [
+          {
+            "name": "x-lifeloop-secret",
+            "value": "<MAKE_SHARED_SECRET>"
+          }
+        ],
+        "parseResponse": true
+      }
+    },
+    {
+      "id": 2,
+      "module": "builtin:BasicFeeder",
+      "version": 1,
+      "mapper": {
+        "array": "{{1.data.due_reminders}}"
+      }
+    },
+    {
+      "id": 3,
+      "module": "email:ActionSendEmail",
+      "version": 2,
+      "mapper": {
+        "to": "{{2.user_email}}",
+        "subject": "LifeLoop Reminder Due: {{2.title}}",
+        "html": "<p><strong>{{2.title}}</strong></p><p>{{2.description}}</p><p>Scheduled for {{2.remind_at}}</p>"
+      }
+    },
+    {
+      "id": 4,
+      "module": "http:ActionSendData",
+      "version": 3,
+      "mapper": {
+        "url": "https://<YOUR_PROJECT_REF>.supabase.co/functions/v1/mark-reminder-sent",
+        "method": "POST",
+        "headers": [
+          {
+            "name": "x-lifeloop-secret",
+            "value": "<MAKE_SHARED_SECRET>"
+          },
+          {
+            "name": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": "{\"reminder_id\":\"{{2.id}}\",\"channel\":\"email\",\"status\":\"sent\"}"
+      }
+    }
+  ],
+  "metadata": {
+    "version": 1,
+    "scheduling": {
+      "type": "indefinitely",
+      "interval": 300
+    }
+  }
+}

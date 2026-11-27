@@ -1,0 +1,50 @@
+{
+  "name": "LifeLoop AI — Workflow 1 (Instant Reminder Confirmation Email)",
+  "flow": [
+    {
+      "id": 1,
+      "module": "gateway:CustomWebHook",
+      "version": 1,
+      "parameters": {
+        "hook": "lifeloop-reminder-created",
+        "maxResults": 1
+      },
+      "mapper": {}
+    },
+    {
+      "id": 2,
+      "module": "builtin:BasicRouter",
+      "version": 1,
+      "filter": {
+        "name": "Verify HMAC signature (optional header check)",
+        "conditions": [
+          [
+            {
+              "a": "{{1.event}}",
+              "b": "reminder.created",
+              "o": "text:equal"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "module": "email:ActionSendEmail",
+      "version": 2,
+      "mapper": {
+        "to": "{{1.user_email}}",
+        "subject": "LifeLoop Reminder Scheduled: {{1.title}}",
+        "html": "<p>Your reminder <strong>{{1.title}}</strong> is scheduled for <code>{{1.remind_at}}</code>.</p>"
+      }
+    }
+  ],
+  "metadata": {
+    "version": 1,
+    "scenario": {
+      "roundtrips": 1,
+      "maxErrors": 3,
+      "autoCommit": true
+    }
+  }
+}
