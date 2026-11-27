@@ -1,0 +1,690 @@
+import { createId } from '@/lib/utils';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { getLocalTimezone } from '@/utils/dateUtils';
+import type {
+  AIProposedAction,
+  AppMode,
+  Bill,
+  ChatMessage,
+  IntegrationHealth,
+  NotificationLog,
+  Reminder,
+  ReminderRecurrence,
+  ShoppingItem,
+  Task,
+  TaskPriority,
+  UserProfile,
+  WorkspaceExport,
+} from '@/types';
+
+const LOCAL_STORAGE_KEY = 'lifeloop_demo_workspace_v1';
+const CHAT_STORAGE_KEY = 'lifeloop_chat_history_v1';
+
+export interface WorkspaceData {
+  profile: UserProfile;
+  tasks: Task[];
+  reminders: Reminder[];
+  shopping_items: ShoppingItem[];
+  bills: Bill[];
+  notification_log: NotificationLog[];
+}
+
+function getDefaultDemoWorkspace(): WorkspaceData {
+  const now = Date.now();
+  const hour = 3600 * 1000;
+  const day = 24 * hour;
+  const userId = 'demo-user-alex-chen';
+  return {
+    profile: {
+      id: userId,
+      email: 'alex.chen@lifeloop.demo',
+      display_name: 'Alex Chen',
+      timezone: getLocalTimezone(),
+      currency: 'USD',
+      theme: 'light',
+      notification_prefs: { inApp: true, emailMake: false, dailyDigest: true },
+      created_at: new Date(now - 14 * day).toISOString(),
+    },
+    tasks: [
+      {
+        id: 'task_demo_1',
+        user_id: userId,
+        title: '[Sample] Finalize LifeLoop AI exhibition slides',
+        description: 'Review system architecture slide and test live Gemini function calling.',
+        priority: 'high',
+        category: 'Exhibition',
+        due_at: new Date(now + 2 * hour).toISOString(),
+        completed: false,
+        completed_at: null,
+        created_at: new Date(now - day).toISOString(),
+        updated_at: new Date(now - hour).toISOString(),
+      },
+    ],
+    reminders: [],
+    shopping_items: [],
+    bills: [],
+    notification_log: [],
+  };
+}
+
+function readLocalFallback(): WorkspaceData {
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as WorkspaceData;
+  } catch {
+    // ignore storage errors
+  }
+  const initial = getDefaultDemoWorkspace();
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(initial));
+  } catch {
+    // ignore
+  }
+  return initial;
+}
+
+function writeLocalFallback(data: WorkspaceData): void {
+  try {
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore
+  }
+}
+
+async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options?.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    const payload = await res.json().catch(() => ({}));
+    throw new Error((payload as { error?: string }).error || `Request failed (${res.status})`);
+  }
+  return (await res.json()) as T;
+}
+
+export function getAppMode(): AppMode {
+  return isSupabaseConfigured ? 'full' : 'demo';
+}
+
+export async function fetchIntegrationHealth(): Promise<IntegrationHealth> {
+  try {
+    return await apiJson<IntegrationHealth>('/api/health');
+  } catch {
+    return {
+      supabase: isSupabaseConfigured
+        ? { status: 'connected', mode: 'full', detail: 'Supabase client configured' }
+        : {
+            status: 'not_configured',
+            mode: 'demo',
+            detail: 'Running in browser-persisted Demo Mode (local API proxy offline)',
+          },
+      gemini: {
+        status: 'error',
+        model: 'gemini-2.5-flash',
+        detail: 'Local AI proxy server unreachable on port 8787',
+      },
+      make: {
+        status: 'not_configured',
+        detail: 'Make.com webhook not configured',
+      },
+    };
+  }
+}
+
+export async function fetchWorkspace(userId?: string): Promise<WorkspaceData> {
+  if (isSupabaseConfigured && supabase && userId) {
+    const [profileRes, tasksRes, remRes, shopRes, billsRes, logsRes] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+      supabase.from('tasks').select('*').order('created_at', { ascending: false }),
+      supabase.from('reminders').select('*').order('remind_at', { ascending: true }),
+      supabase.from('shopping_items').select('*').order('created_at', { ascending: false }),
+      supabase.from('bills').select('*').order('due_date', { ascending: true }),
+      supabase.from('notification_log').select('*').order('sent_at', { ascending: false }).limit(50),
+    ]);
+
+    const { data: authUser } = await supabase.auth.getUser();
+    const profile: UserProfile = profileRes.data ?? {
+      id: userId,
+      email: authUser.user?.email ?? '',
+      display_name: authUser.user?.user_metadata?.display_name ?? 'LifeLoop User',
+      timezone: getLocalTimezone(),
+      currency: 'USD',
+      theme: 'light',
+      notification_prefs: { inApp: true, emailMake: true, dailyDigest: false },
+      created_at: new Date().toISOString(),
+    };
+
+    return {
+      profile: { ...profile, email: authUser.user?.email ?? profile.email ?? '' },
+      tasks: (tasksRes.data ?? []) as Task[],
+      reminders: (remRes.data ?? []) as Reminder[],
+      shopping_items: (shopRes.data ?? []) as ShoppingItem[],
+      bills: (billsRes.data ?? []) as Bill[],
+      notification_log: (logsRes.data ?? []) as NotificationLog[],
+    };
+  }
+
+  try {
+    const remote = await apiJson<WorkspaceData>('/api/demo/workspace');
+    writeLocalFallback(remote);
+    return remote;
+  } catch {
+    return readLocalFallback();
+  }
+}
+
+export async function updateUserProfile(
+  userId: string,
+  updates: Pick<UserProfile, 'display_name' | 'timezone' | 'currency' | 'theme' | 'notification_prefs'>,
+): Promise<UserProfile> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('id', userId)
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return data as UserProfile;
+  }
+
+  try {
+    return await apiJson<UserProfile>('/api/demo/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+  } catch {
+    const local = readLocalFallback();
+    local.profile = { ...local.profile, ...updates };
+    writeLocalFallback(local);
+    return local.profile;
+  }
+}
+
+// --- Tasks ---
+export async function createTask(
+  userId: string,
+  input: { title: string; description?: string | null; priority: TaskPriority; category: string; due_at?: string | null },
+): Promise<Task> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('tasks')
+      .insert({ ...input, user_id: userId, completed: false })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return data as Task;
+  }
+
+  try {
+    return await apiJson<Task>('/api/demo/tasks', { method: 'POST', body: JSON.stringify(input) });
+  } catch {
+    const local = readLocalFallback();
+    const nowIso = new Date().toISOString();
+    const task: Task = {
+      id: createId('task'),
+      user_id: userId,
+      title: input.title,
+      description: input.description ?? null,
+      priority: input.priority,
+      category: input.category,
+      due_at: input.due_at ?? null,
+      completed: false,
+      completed_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    local.tasks.unshift(task);
+    writeLocalFallback(local);
+    return task;
+  }
+}
+
+export async function updateTask(
+  taskId: string,
+  patch: Partial<Pick<Task, 'title' | 'description' | 'priority' | 'category' | 'due_at' | 'completed'>>,
+): Promise<Task> {
+  if (isSupabaseConfigured && supabase) {
+    const payload = {
+      ...patch,
+      ...(typeof patch.completed === 'boolean'
+        ? { completed_at: patch.completed ? new Date().toISOString() : null }
+        : {}),
+    };
+    const { data, error } = await supabase.from('tasks').update(payload).eq('id', taskId).select().single();
+    if (error) throw new Error(error.message);
+    return data as Task;
+  }
+
+  try {
+    return await apiJson<Task>(`/api/demo/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  } catch {
+    const local = readLocalFallback();
+    const idx = local.tasks.findIndex((t) => t.id === taskId);
+    if (idx === -1) throw new Error('Task not found');
+    const nowIso = new Date().toISOString();
+    const nextCompleted = typeof patch.completed === 'boolean' ? patch.completed : local.tasks[idx].completed;
+    local.tasks[idx] = {
+      ...local.tasks[idx],
+      ...patch,
+      completed: nextCompleted,
+      completed_at: nextCompleted ? local.tasks[idx].completed_at ?? nowIso : null,
+      updated_at: nowIso,
+    };
+    writeLocalFallback(local);
+    return local.tasks[idx];
+  }
+}
+
+export async function deleteTask(taskId: string): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('tasks').delete().eq('id', taskId);
+    if (error) throw new Error(error.message);
+    return;
+  }
+  try {
+    await apiJson(`/api/demo/tasks/${encodeURIComponent(taskId)}`, { method: 'DELETE' });
+  } catch {
+    const local = readLocalFallback();
+    local.tasks = local.tasks.filter((t) => t.id !== taskId);
+    writeLocalFallback(local);
+  }
+}
+
+// --- Reminders ---
+export async function createReminder(
+  userId: string,
+  input: {
+    title: string;
+    description?: string | null;
+    remind_at: string;
+    recurrence: ReminderRecurrence;
+    related_task_id?: string | null;
+    related_bill_id?: string | null;
+  },
+): Promise<{ reminder: Reminder; log?: NotificationLog }> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('reminders')
+      .insert({ ...input, user_id: userId, status: 'upcoming' })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    const reminder = data as Reminder;
+    try {
+      const { log } = await apiJson<{ log: NotificationLog }>('/api/automation/reminder-created', {
+        method: 'POST',
+        body: JSON.stringify({ reminder }),
+      });
+      return { reminder, log };
+    } catch {
+      return { reminder };
+    }
+  }
+
+  try {
+    return await apiJson<{ reminder: Reminder; log?: NotificationLog }>('/api/demo/reminders', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  } catch {
+    const local = readLocalFallback();
+    const nowIso = new Date().toISOString();
+    const reminder: Reminder = {
+      id: createId('rem'),
+      user_id: userId,
+      title: input.title,
+      description: input.description ?? null,
+      remind_at: input.remind_at,
+      recurrence: input.recurrence,
+      related_task_id: input.related_task_id ?? null,
+      related_bill_id: input.related_bill_id ?? null,
+      status: 'upcoming',
+      sent_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    local.reminders.unshift(reminder);
+    writeLocalFallback(local);
+    return { reminder };
+  }
+}
+
+export async function deleteReminder(reminderId: string): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('reminders').delete().eq('id', reminderId);
+    if (error) throw new Error(error.message);
+    return;
+  }
+  try {
+    await apiJson(`/api/demo/reminders/${encodeURIComponent(reminderId)}`, { method: 'DELETE' });
+  } catch {
+    const local = readLocalFallback();
+    local.reminders = local.reminders.filter((r) => r.id !== reminderId);
+    writeLocalFallback(local);
+  }
+}
+
+export async function processDueReminders(): Promise<{ processed: number; notifications: NotificationLog[] }> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.rpc('process_due_reminders_in_app');
+    if (error) return { processed: 0, notifications: [] };
+    return { processed: Number(data ?? 0), notifications: [] };
+  }
+  try {
+    return await apiJson<{ processed: number; notifications: NotificationLog[] }>('/api/automation/process-due', {
+      method: 'POST',
+    });
+  } catch {
+    return { processed: 0, notifications: [] };
+  }
+}
+
+// --- Shopping List ---
+export async function createShoppingItem(
+  userId: string,
+  input: { name: string; quantity: number; category: string },
+): Promise<ShoppingItem> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('shopping_items')
+      .insert({ ...input, user_id: userId, purchased: false })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return data as ShoppingItem;
+  }
+
+  try {
+    return await apiJson<ShoppingItem>('/api/demo/shopping', { method: 'POST', body: JSON.stringify(input) });
+  } catch {
+    const local = readLocalFallback();
+    const nowIso = new Date().toISOString();
+    const item: ShoppingItem = {
+      id: createId('shop'),
+      user_id: userId,
+      name: input.name,
+      quantity: input.quantity,
+      category: input.category,
+      purchased: false,
+      purchased_at: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    local.shopping_items.unshift(item);
+    writeLocalFallback(local);
+    return item;
+  }
+}
+
+export async function updateShoppingItem(
+  itemId: string,
+  patch: Partial<Pick<ShoppingItem, 'name' | 'quantity' | 'category' | 'purchased'>>,
+): Promise<ShoppingItem> {
+  if (isSupabaseConfigured && supabase) {
+    const payload = {
+      ...patch,
+      ...(typeof patch.purchased === 'boolean'
+        ? { purchased_at: patch.purchased ? new Date().toISOString() : null }
+        : {}),
+    };
+    const { data, error } = await supabase
+      .from('shopping_items')
+      .update(payload)
+      .eq('id', itemId)
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return data as ShoppingItem;
+  }
+
+  try {
+    return await apiJson<ShoppingItem>(`/api/demo/shopping/${encodeURIComponent(itemId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  } catch {
+    const local = readLocalFallback();
+    const idx = local.shopping_items.findIndex((i) => i.id === itemId);
+    if (idx === -1) throw new Error('Shopping item not found');
+    const nowIso = new Date().toISOString();
+    const nextPurchased =
+      typeof patch.purchased === 'boolean' ? patch.purchased : local.shopping_items[idx].purchased;
+    local.shopping_items[idx] = {
+      ...local.shopping_items[idx],
+      ...patch,
+      purchased: nextPurchased,
+      purchased_at: nextPurchased ? local.shopping_items[idx].purchased_at ?? nowIso : null,
+      updated_at: nowIso,
+    };
+    writeLocalFallback(local);
+    return local.shopping_items[idx];
+  }
+}
+
+export async function deleteShoppingItem(itemId: string): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('shopping_items').delete().eq('id', itemId);
+    if (error) throw new Error(error.message);
+    return;
+  }
+  try {
+    await apiJson(`/api/demo/shopping/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
+  } catch {
+    const local = readLocalFallback();
+    local.shopping_items = local.shopping_items.filter((i) => i.id !== itemId);
+    writeLocalFallback(local);
+  }
+}
+
+// --- Bills & Expenses ---
+export async function createBill(
+  userId: string,
+  input: {
+    title: string;
+    category: string;
+    amount: number;
+    bill_date: string;
+    due_date: string;
+    paid: boolean;
+    notes?: string | null;
+  },
+): Promise<Bill> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('bills')
+      .insert({
+        ...input,
+        user_id: userId,
+        paid_at: input.paid ? new Date().toISOString() : null,
+      })
+      .select()
+      .single();
+    if (error) throw new Error(error.message);
+    return data as Bill;
+  }
+
+  try {
+    return await apiJson<Bill>('/api/demo/bills', { method: 'POST', body: JSON.stringify(input) });
+  } catch {
+    const local = readLocalFallback();
+    const nowIso = new Date().toISOString();
+    const bill: Bill = {
+      id: createId('bill'),
+      user_id: userId,
+      title: input.title,
+      category: input.category,
+      amount: input.amount,
+      bill_date: input.bill_date,
+      due_date: input.due_date,
+      paid: input.paid,
+      paid_at: input.paid ? nowIso : null,
+      notes: input.notes ?? null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    local.bills.unshift(bill);
+    writeLocalFallback(local);
+    return bill;
+  }
+}
+
+export async function updateBill(
+  billId: string,
+  patch: Partial<Pick<Bill, 'title' | 'category' | 'amount' | 'bill_date' | 'due_date' | 'paid' | 'notes'>>,
+): Promise<Bill> {
+  if (isSupabaseConfigured && supabase) {
+    const payload = {
+      ...patch,
+      ...(typeof patch.paid === 'boolean' ? { paid_at: patch.paid ? new Date().toISOString() : null } : {}),
+    };
+    const { data, error } = await supabase.from('bills').update(payload).eq('id', billId).select().single();
+    if (error) throw new Error(error.message);
+    return data as Bill;
+  }
+
+  try {
+    return await apiJson<Bill>(`/api/demo/bills/${encodeURIComponent(billId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  } catch {
+    const local = readLocalFallback();
+    const idx = local.bills.findIndex((b) => b.id === billId);
+    if (idx === -1) throw new Error('Bill not found');
+    const nowIso = new Date().toISOString();
+    const nextPaid = typeof patch.paid === 'boolean' ? patch.paid : local.bills[idx].paid;
+    local.bills[idx] = {
+      ...local.bills[idx],
+      ...patch,
+      paid: nextPaid,
+      paid_at: nextPaid ? local.bills[idx].paid_at ?? nowIso : null,
+      updated_at: nowIso,
+    };
+    writeLocalFallback(local);
+    return local.bills[idx];
+  }
+}
+
+export async function deleteBill(billId: string): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('bills').delete().eq('id', billId);
+    if (error) throw new Error(error.message);
+    return;
+  }
+  try {
+    await apiJson(`/api/demo/bills/${encodeURIComponent(billId)}`, { method: 'DELETE' });
+  } catch {
+    const local = readLocalFallback();
+    local.bills = local.bills.filter((b) => b.id !== billId);
+    writeLocalFallback(local);
+  }
+}
+
+// --- AI Assistant ---
+export async function sendAssistantMessage(params: {
+  message: string;
+  timezone: string;
+  history: Array<{ role: 'user' | 'assistant'; content: string }>;
+}): Promise<{ reply: string; actions: AIProposedAction[] }> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.functions.invoke<{ reply: string; actions: AIProposedAction[] }>(
+      'ai-assistant',
+      { body: { message: params.message, history: params.history } },
+    );
+    if (error) throw new Error(error.message);
+    if (!data) throw new Error('Empty response from AI assistant.');
+    return data;
+  }
+
+  return await apiJson<{ reply: string; actions: AIProposedAction[] }>('/api/ai/chat', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function undoAssistantAction(action: AIProposedAction): Promise<void> {
+  if (!action.createdIds?.length || !action.entityType) return;
+  for (const id of action.createdIds) {
+    if (action.entityType === 'task') await deleteTask(id);
+    if (action.entityType === 'reminder') await deleteReminder(id);
+    if (action.entityType === 'shopping') await deleteShoppingItem(id);
+  }
+}
+
+export function loadChatHistory(): ChatMessage[] {
+  try {
+    const raw = localStorage.getItem(CHAT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as ChatMessage[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return [
+    {
+      id: 'msg_welcome',
+      role: 'assistant',
+      content:
+        "Hello! I'm your LifeLoop AI assistant. I can help organize your day, manage tasks, add shopping items and keep track of reminders. What would you like to do?",
+      timestamp: new Date().toISOString(),
+    },
+  ];
+}
+
+export function saveChatHistory(messages: ChatMessage[]): void {
+  try {
+    localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-50)));
+  } catch {
+    // ignore
+  }
+}
+
+// --- Export & Danger Zone ---
+export async function exportWorkspaceJson(userId?: string): Promise<WorkspaceExport> {
+  const data = await fetchWorkspace(userId);
+  return {
+    exportedAt: new Date().toISOString(),
+    mode: getAppMode(),
+    ...data,
+  };
+}
+
+export async function clearUserAccountData(userId: string, reseedSamples = false): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    await Promise.all([
+      supabase.from('tasks').delete().eq('user_id', userId),
+      supabase.from('reminders').delete().eq('user_id', userId),
+      supabase.from('shopping_items').delete().eq('user_id', userId),
+      supabase.from('bills').delete().eq('user_id', userId),
+      supabase.from('notification_log').delete().eq('user_id', userId),
+    ]);
+    return;
+  }
+
+  try {
+    await apiJson('/api/demo/reset', {
+      method: 'POST',
+      body: JSON.stringify({ seedSamples: reseedSamples }),
+    });
+  } catch {
+    const empty = getDefaultDemoWorkspace();
+    if (!reseedSamples) {
+      empty.tasks = [];
+      empty.reminders = [];
+      empty.shopping_items = [];
+      empty.bills = [];
+      empty.notification_log = [];
+    }
+    writeLocalFallback(empty);
+  }
+  localStorage.removeItem(CHAT_STORAGE_KEY);
+}

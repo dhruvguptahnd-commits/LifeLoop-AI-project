@@ -1,0 +1,171 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Electric Sky Light Palette */
+  --ll-bg: #F3F9FF;
+  --ll-bg-2: #EAF4FF;
+  --ll-surface: rgba(255, 255, 255, 0.88);
+  --ll-surface-elevated: #FFFFFF;
+  --ll-primary: #378BEE;
+  --ll-primary-accessible: #005CAD;
+  --ll-electric: #55C8FF;
+  --ll-accent: #8BDFFF;
+  --ll-navy: #17324F;
+  --ll-muted: #5A718B;
+  --ll-border: #DCEAF8;
+  --ll-success: #169C6F;
+  --ll-warning: #C9760B;
+  --ll-danger: #D14353;
+  --ll-success-bg: #D7F7EB;
+  --ll-warning-bg: #FFF1D6;
+  --ll-danger-bg: #FFE3E7;
+}
+
+.dark {
+  /* Deep Navy Electric Sky Dark Mode */
+  --ll-bg: #001429;
+  --ll-bg-2: #001C37;
+  --ll-surface: rgba(7, 37, 68, 0.84);
+  --ll-surface-elevated: #0A2C50;
+  --ll-primary: #55C8FF;
+  --ll-primary-accessible: #55C8FF;
+  --ll-electric: #378BEE;
+  --ll-accent: #8BDFFF;
+  --ll-navy: #EBF1FF;
+  --ll-muted: #9CB6D6;
+  --ll-border: #1D3E63;
+  --ll-success: #25B887;
+  --ll-warning: #F5AF4B;
+  --ll-danger: #F07985;
+  --ll-success-bg: rgba(37, 184, 135, 0.16);
+  --ll-warning-bg: rgba(245, 175, 75, 0.18);
+  --ll-danger-bg: rgba(230, 107, 119, 0.18);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  body {
+    background-color: var(--ll-bg);
+    color: var(--ll-navy);
+    overflow-x: hidden;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .ll-glass-card {
+    background: var(--ll-surface);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--ll-border);
+    border-radius: 22px;
+    box-shadow: 0 10px 30px -10px rgba(55, 139, 238, 0.14), 0 2px 8px -2px rgba(23, 50, 79, 0.04);
+  }
+
+  .ll-glass-card-strong {
+    background: var(--ll-surface-elevated);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--ll-border);
+    border-radius: 24px;
+    box-shadow: 0 16px 40px -12px rgba(55, 139, 238, 0.18), 0 2px 10px -2px rgba(23, 50, 79, 0.05);
+  }
+
+  .ll-btn-primary {
+    background: linear-gradient(135deg, #005CAD 0%, #378BEE 55%, #55C8FF 100%);
+    color: #FFFFFF;
+    box-shadow: 0 8px 20px -6px rgba(55, 139, 238, 0.45);
+    transition: transform 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1), filter 150ms ease;
+  }
+
+  .ll-btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 12px 26px -6px rgba(85, 200, 255, 0.55);
+    filter: brightness(1.04);
+  }
+
+  .ll-btn-primary:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  .ll-input {
+    background: var(--ll-surface-elevated);
+    color: var(--ll-navy);
+    border: 1px solid var(--ll-border);
+    border-radius: 12px;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .ll-input:focus {
+    outline: none;
+    border-color: #378BEE;
+    box-shadow: 0 0 0 3px rgba(85, 200, 255, 0.25);
+  }
+}
+
+@keyframes auroraDrift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.04);
+  }
+}
+
+@keyframes orbPulse {
+  0%, 100% {
+    box-shadow: 0 0 24px rgba(85, 200, 255, 0.35), 0 0 48px rgba(55, 139, 238, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 38px rgba(85, 200, 255, 0.62), 0 0 72px rgba(55, 139, 238, 0.32);
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-aurora {
+  animation: auroraDrift 11s ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-orb {
+  animation: orbPulse 3.2s ease-in-out infinite;
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, rgba(220, 234, 248, 0.45) 25%, rgba(255, 255, 255, 0.85) 50%, rgba(220, 234, 248, 0.45) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.5s infinite linear;
+}
+
+.dark .skeleton-shimmer {
+  background: linear-gradient(90deg, rgba(29, 62, 99, 0.4) 25%, rgba(55, 139, 238, 0.22) 50%, rgba(29, 62, 99, 0.4) 75%);
+  background-size: 200% 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-aurora,
+  .animate-orb,
+  .skeleton-shimmer {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,151 @@
+export type AppMode = 'full' | 'local' | 'demo';
+
+export type TaskPriority = 'low' | 'medium' | 'high';
+export type TaskFilter = 'all' | 'today' | 'upcoming' | 'pending' | 'completed';
+export type TaskSort = 'due_asc' | 'priority_desc' | 'created_desc';
+
+export type ReminderRecurrence = 'none' | 'daily' | 'weekly' | 'monthly';
+export type ReminderStatus = 'upcoming' | 'due' | 'sent';
+
+export type NotificationPrefs = {
+  inApp: boolean;
+  emailMake: boolean;
+  dailyDigest: boolean;
+};
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  display_name: string;
+  timezone: string;
+  currency: string;
+  notification_prefs: NotificationPrefs;
+  theme: 'light' | 'dark';
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface Task {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  priority: TaskPriority;
+  category: string;
+  due_at: string | null;
+  completed: boolean;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Reminder {
+  id: string;
+  user_id: string;
+  title: string;
+  description: string | null;
+  remind_at: string;
+  recurrence: ReminderRecurrence;
+  related_task_id: string | null;
+  related_bill_id: string | null;
+  status: ReminderStatus;
+  sent_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ShoppingItem {
+  id: string;
+  user_id: string;
+  name: string;
+  quantity: number;
+  category: string;
+  purchased: boolean;
+  purchased_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type BillCategory =
+  | 'Housing'
+  | 'Utilities'
+  | 'Internet & Phone'
+  | 'Cloud & Subscriptions'
+  | 'Transport'
+  | 'Education'
+  | 'Other';
+
+export interface Bill {
+  id: string;
+  user_id: string;
+  title: string;
+  category: BillCategory | string;
+  amount: number;
+  bill_date: string;
+  due_date: string;
+  paid: boolean;
+  paid_at: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotificationLog {
+  id: string;
+  user_id: string;
+  reminder_id: string | null;
+  channel: 'in_app' | 'make_webhook' | 'email';
+  status: 'sent' | 'failed' | 'skipped' | 'not_configured';
+  message: string;
+  error: string | null;
+  sent_at: string;
+}
+
+export interface AIProposedAction {
+  id: string;
+  tool: 'create_task' | 'create_reminder' | 'add_shopping_items' | 'list_pending_tasks' | 'summarize_upcoming_activities';
+  summary: string;
+  executed: boolean;
+  undone?: boolean;
+  createdIds?: string[];
+  entityType?: 'task' | 'reminder' | 'shopping';
+  details?: Record<string, unknown>;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  actions?: AIProposedAction[];
+  error?: boolean;
+  retryPrompt?: string;
+}
+
+export interface IntegrationHealth {
+  supabase: {
+    status: 'connected' | 'not_configured' | 'error';
+    mode: AppMode;
+    detail: string;
+  };
+  gemini: {
+    status: 'connected' | 'not_configured' | 'error';
+    model: string;
+    detail: string;
+  };
+  make: {
+    status: 'connected' | 'not_configured' | 'error';
+    detail: string;
+  };
+}
+
+export interface WorkspaceExport {
+  exportedAt: string;
+  mode: AppMode;
+  profile: UserProfile;
+  tasks: Task[];
+  reminders: Reminder[];
+  shopping_items: ShoppingItem[];
+  bills: Bill[];
+  notification_log: NotificationLog[];
+}

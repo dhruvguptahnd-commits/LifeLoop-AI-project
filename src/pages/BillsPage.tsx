@@ -1,0 +1,610 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { CheckCircle2, Edit3, Plus, Receipt, RotateCcw, Trash2, X } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/contexts/ToastContext';
+import { useWorkspace } from '@/hooks/useWorkspace';
+import { createBill, deleteBill, updateBill } from '@/services/dataService';
+import { billSchema } from '@/lib/validation';
+import {
+  computeBillsByCategory,
+  computeDashboardMetrics,
+  computeMonthlyBills,
+} from '@/utils/calculations';
+import { formatDateShort } from '@/utils/dateUtils';
+import { cn, formatCurrency } from '@/lib/utils';
+import type { Bill } from '@/types';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+
+const CHART_COLORS = ['#005CAD', '#378BEE', '#55C8FF', '#8BDFFF', '#465F85', '#169C6F'];
+const BILL_CATEGORIES = [
+  'Housing',
+  'Utilities',
+  'Internet & Phone',
+  'Cloud & Subscriptions',
+  'Transport',
+  'Education',
+  'Other',
+];
+
+export function BillsPage() {
+  const { user } = useAuth();
+  const { data: workspace, invalidateWorkspace } = useWorkspace();
+  const { pushToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const timezone = workspace?.profile?.timezone || 'UTC';
+  const currency = workspace?.profile?.currency || 'USD';
+  const bills = useMemo(() => workspace?.bills ?? [], [workspace?.bills]);
+
+  const [filter, setFilter] = useState<'all' | 'unpaid' | 'paid'>('all');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingBill, setEditingBill] = useState<Bill | null>(null);
+
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState('Utilities');
+  const [amount, setAmount] = useState('');
+  const [billDate, setBillDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+  const [dueDate, setDueDate] = useState(format(new Date(Date.now() + 7 * 86400 * 1000), 'yyyy-MM-dd'));
+  const [paid, setPaid] = useState(false);
+  const [notes, setNotes] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Bill | null>(null);
+
+  useEffect(() => {
+    if (searchParams.get('new') === 'bill') {
+      openCreate();
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  function openCreate() {
+    setEditingBill(null);
+    setTitle('');
+    setCategory('Utilities');
+    setAmount('');
+    setBillDate(format(new Date(), 'yyyy-MM-dd'));
+    setDueDate(format(new Date(Date.now() + 7 * 86400 * 1000), 'yyyy-MM-dd'));
+    setPaid(false);
+    setNotes('');
+    setFormError(null);
+    setModalOpen(true);
+  }
+
+  function openEdit(bill: Bill) {
+    setEditingBill(bill);
+    setTitle(bill.title);
+    setCategory(bill.category);
+    setAmount(String(bill.amount));
+    setBillDate(format(parseISO(bill.bill_date), 'yyyy-MM-dd'));
+    setDueDate(format(parseISO(bill.due_date), 'yyyy-MM-dd'));
+    setPaid(bill.paid);
+    setNotes(bill.notes || '');
+    setFormError(null);
+    setModalOpen(true);
+  }
+
+  const metrics = useMemo(() => computeDashboardMetrics([], [], [], bills), [bills]);
+  const categoryData = useMemo(() => computeBillsByCategory(bills), [bills]);
+  const monthlyData = useMemo(() => computeMonthlyBills(bills), [bills]);
+
+  const filteredBills = useMemo(
+    () =>
+      bills.filter((b) => {
+        if (filter === 'unpaid') return !b.paid;
+        if (filter === 'paid') return b.paid;
+        return true;
+      }),
+    [bills, filter],
+  );
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setFormError(null);
+
+    const parsed = billSchema.safeParse({
+      title,
+      category,
+      amount: Number(amount),
+      bill_date: new Date(`${billDate}T12:00:00`).toISOString(),
+      due_date: new Date(`${dueDate}T12:00:00`).toISOString(),
+      paid,
+      notes: notes || null,
+    });
+
+    if (!parsed.success) {
+      setFormError(parsed.error.issues[0]?.message || 'Check bill fields.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (editingBill) {
+        await updateBill(editingBill.id, parsed.data);
+        pushToast({ kind: 'success', title: `Updated "${parsed.data.title}"` });
+      } else {
+        await createBill(user.id, parsed.data);
+        pushToast({ kind: 'success', title: `Added "${parsed.data.title}"` });
+      }
+      await invalidateWorkspace();
+      setModalOpen(false);
+    } catch (err) {
+      setFormError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTogglePaid = async (bill: Bill) => {
+    try {
+      await updateBill(bill.id, { paid: !bill.paid });
+      await invalidateWorkspace();
+      pushToast({
+        kind: 'success',
+        title: !bill.paid ? `Settled "${bill.title}"` : `Reopened "${bill.title}"`,
+      });
+    } catch (err) {
+      pushToast({ kind: 'error', title: 'Update failed', description: (err as Error).message });
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteBill(deleteTarget.id);
+      await invalidateWorkspace();
+      pushToast({ kind: 'info', title: `Deleted "${deleteTarget.title}"` });
+    } catch (err) {
+      pushToast({ kind: 'error', title: 'Delete failed', description: (err as Error).message });
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display font-bold text-2xl sm:text-3xl text-ll-navy">Bills &amp; Expenses</h1>
+          <p className="text-sm text-ll-muted mt-1">
+            Track upcoming invoices, settle unpaid balances, and monitor category spending.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: `All (${bills.length})` },
+                { id: 'unpaid', label: `Unpaid (${metrics.unpaidBillsCount})` },
+                { id: 'paid', label: `Paid (${bills.length - metrics.unpaidBillsCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={cn(
+                  'px-3.5 py-2 rounded-full text-xs font-semibold transition-all',
+                  filter === tab.id
+                    ? 'll-btn-primary text-white'
+                    : 'bg-ll-surface-elevated border border-ll-border text-ll-muted hover:text-ll-navy',
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={openCreate}
+            className="ll-btn-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Bill</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Overview Cards */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <article className="ll-glass-card p-5">
+          <p className="text-xs font-medium text-ll-muted">Total Tracked Expenses</p>
+          <p className="font-display font-bold text-2xl text-ll-navy tabular-nums mt-1">
+            {formatCurrency(metrics.totalBillsAmount, currency)}
+          </p>
+          <p className="font-mono text-xs text-ll-muted mt-1 tabular-nums">{bills.length} bills recorded</p>
+        </article>
+        <article className="ll-glass-card p-5">
+          <p className="text-xs font-medium text-ll-muted">Settled / Paid</p>
+          <p className="font-display font-bold text-2xl text-ll-success tabular-nums mt-1">
+            {formatCurrency(metrics.paidBillsTotal, currency)}
+          </p>
+          <p className="font-mono text-xs text-ll-muted mt-1 tabular-nums">
+            {bills.length - metrics.unpaidBillsCount} settled
+          </p>
+        </article>
+        <article className="ll-glass-card p-5 border-ll-electric/45">
+          <p className="text-xs font-medium text-ll-muted">Remaining Unpaid</p>
+          <p className="font-display font-bold text-2xl text-ll-primary-accessible tabular-nums mt-1">
+            {formatCurrency(metrics.unpaidBillsTotal, currency)}
+          </p>
+          <p className="font-mono text-xs text-ll-warning mt-1 tabular-nums">
+            {metrics.unpaidBillsCount} unpaid bill(s)
+          </p>
+        </article>
+      </section>
+
+      {/* Recharts Analytics */}
+      {bills.length > 0 && (
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 ll-glass-card p-6 space-y-4">
+            <div>
+              <h2 className="font-display font-bold text-lg text-ll-navy">Monthly Overview</h2>
+              <p className="text-xs text-ll-muted">Paid vs. unpaid expenses grouped by bill date</p>
+            </div>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={monthlyData} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="paidGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#378BEE" />
+                      <stop offset="100%" stopColor="#005CAD" />
+                    </linearGradient>
+                    <linearGradient id="unpaidGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#8BDFFF" />
+                      <stop offset="100%" stopColor="#55C8FF" />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#DCEAF8" opacity={0.6} />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#5A718B' }} />
+                  <YAxis tick={{ fontSize: 12, fill: '#5A718B' }} />
+                  <Tooltip
+                    formatter={(val) => formatCurrency(Number(val ?? 0), currency)}
+                    contentStyle={{
+                      borderRadius: 14,
+                      borderColor: '#DCEAF8',
+                      fontSize: 12,
+                    }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Bar dataKey="paid" name="Paid" stackId="a" fill="url(#paidGrad)" radius={[0, 0, 6, 6]} />
+                  <Bar dataKey="unpaid" name="Unpaid" stackId="a" fill="url(#unpaidGrad)" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 ll-glass-card p-6 space-y-4">
+            <div>
+              <h2 className="font-display font-bold text-lg text-ll-navy">By Category</h2>
+              <p className="text-xs text-ll-muted">Spend distribution across categories</p>
+            </div>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={categoryData}
+                    dataKey="amount"
+                    nameKey="category"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={3}
+                  >
+                    {categoryData.map((entry, idx) => (
+                      <Cell key={entry.category} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(val) => formatCurrency(Number(val ?? 0), currency)} />
+                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Bills Grid */}
+      {filteredBills.length === 0 ? (
+        <EmptyState
+          variant="bills"
+          title="No bills in this view"
+          description="Add a recurring or one-time bill to track due dates and spending."
+          action={
+            <button
+              type="button"
+              onClick={openCreate}
+              className="ll-btn-primary px-4 py-2 rounded-xl text-xs font-semibold"
+            >
+              Add Bill
+            </button>
+          }
+        />
+      ) : (
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {filteredBills.map((bill) => (
+            <motion.article
+              key={bill.id}
+              layout
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              className={cn(
+                'll-glass-card p-5 flex flex-col justify-between gap-4',
+                !bill.paid && 'border-ll-electric/45',
+              )}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span
+                    className={cn(
+                      'w-10 h-10 rounded-xl flex items-center justify-center shrink-0',
+                      bill.paid
+                        ? 'bg-[var(--ll-success-bg)] text-ll-success'
+                        : 'bg-ll-bg-2 text-ll-primary-accessible',
+                    )}
+                  >
+                    {bill.paid ? <CheckCircle2 className="w-5 h-5" /> : <Receipt className="w-5 h-5" />}
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="font-display font-semibold text-base text-ll-navy truncate">{bill.title}</h3>
+                    <p className="text-xs text-ll-muted">
+                      {bill.category} · Due {formatDateShort(bill.due_date, timezone)}
+                    </p>
+                    {bill.notes && <p className="text-xs text-ll-muted mt-1">{bill.notes}</p>}
+                  </div>
+                </div>
+                <span
+                  className={cn(
+                    'px-2.5 py-0.5 rounded-full text-xs font-semibold shrink-0',
+                    bill.paid
+                      ? 'bg-[var(--ll-success-bg)] text-ll-success'
+                      : 'bg-[var(--ll-warning-bg)] text-ll-warning',
+                  )}
+                >
+                  {bill.paid ? 'Paid' : 'Unpaid'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-3 border-t border-ll-border">
+                <span className="font-display font-bold text-xl text-ll-navy tabular-nums">
+                  {formatCurrency(bill.amount, currency)}
+                </span>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(bill)}
+                    aria-label={`Edit ${bill.title}`}
+                    className="p-2 rounded-xl text-ll-muted hover:text-ll-primary-accessible hover:bg-ll-bg-2"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(bill)}
+                    aria-label={`Delete ${bill.title}`}
+                    className="p-2 rounded-xl text-ll-muted hover:text-ll-danger hover:bg-[var(--ll-danger-bg)]"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleTogglePaid(bill)}
+                    className={cn(
+                      'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all',
+                      bill.paid
+                        ? 'bg-ll-bg-2 text-ll-navy border border-ll-border hover:border-ll-electric'
+                        : 'll-btn-primary text-white',
+                    )}
+                  >
+                    {bill.paid ? (
+                      <>
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Mark Unpaid</span>
+                      </>
+                    ) : (
+                      <span>Pay {formatCurrency(bill.amount, currency)}</span>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </motion.article>
+          ))}
+        </section>
+      )}
+
+      {/* Add/Edit Bill Modal */}
+      <AnimatePresence>
+        {modalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setModalOpen(false)}
+              className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              className="relative z-10 w-full max-w-md ll-glass-card-strong p-6"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-display font-bold text-lg text-ll-navy">
+                  {editingBill ? 'Edit Bill' : 'Add Bill / Expense'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  aria-label="Close modal"
+                  className="p-1.5 rounded-lg text-ll-muted hover:text-ll-navy"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {formError && (
+                <div className="mb-3 p-2.5 rounded-xl bg-[var(--ll-danger-bg)] text-xs text-ll-danger">{formError}</div>
+              )}
+
+              <form onSubmit={handleSave} className="space-y-4">
+                <div>
+                  <label htmlFor="bill-title" className="block text-xs font-semibold text-ll-navy mb-1">
+                    Bill title
+                  </label>
+                  <input
+                    id="bill-title"
+                    type="text"
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g., Electricity Utility"
+                    className="ll-input w-full px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="bill-amount" className="block text-xs font-semibold text-ll-navy mb-1">
+                      Amount ({currency})
+                    </label>
+                    <input
+                      id="bill-amount"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      required
+                      value={amount}
+                      onChange={(e) => setAmount(e.target.value)}
+                      placeholder="48.50"
+                      className="ll-input w-full px-3 py-2 text-sm font-mono tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bill-category" className="block text-xs font-semibold text-ll-navy mb-1">
+                      Category
+                    </label>
+                    <select
+                      id="bill-category"
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="ll-input w-full px-3 py-2 text-sm"
+                    >
+                      {BILL_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="bill-date" className="block text-xs font-semibold text-ll-navy mb-1">
+                      Bill date
+                    </label>
+                    <input
+                      id="bill-date"
+                      type="date"
+                      required
+                      value={billDate}
+                      onChange={(e) => setBillDate(e.target.value)}
+                      className="ll-input w-full px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="bill-due" className="block text-xs font-semibold text-ll-navy mb-1">
+                      Due date
+                    </label>
+                    <input
+                      id="bill-due"
+                      type="date"
+                      required
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                      className="ll-input w-full px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="bill-notes" className="block text-xs font-semibold text-ll-navy mb-1">
+                    Notes (optional)
+                  </label>
+                  <input
+                    id="bill-notes"
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Invoice # or payment reference"
+                    className="ll-input w-full px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={paid}
+                    onChange={(e) => setPaid(e.target.checked)}
+                    className="w-4 h-4 rounded border-ll-border text-ll-primary"
+                  />
+                  <span className="text-xs font-semibold text-ll-navy">Already paid</span>
+                </label>
+
+                <div className="flex justify-end gap-2 pt-3 border-t border-ll-border">
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-ll-border text-sm font-semibold text-ll-navy"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="ll-btn-primary px-5 py-2 rounded-xl text-sm font-semibold"
+                  >
+                    {saving ? 'Saving...' : 'Save Bill'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="Delete bill?"
+        description={`Remove "${deleteTarget?.title ?? ''}" from your expense tracker?`}
+        confirmLabel="Delete"
+        destructive
+        onConfirm={handleDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  );
+}
