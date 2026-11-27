@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ll-grad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#005CAD" />
+      <stop offset="48%" stop-color="#378BEE" />
+      <stop offset="100%" stop-color="#55C8FF" />
+    </linearGradient>
+    <linearGradient id="ll-bolt" x1="26" y1="16" x2="38" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#D9F4FF" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#ll-grad)" />
+  <path
+    d="M17.5 32c0-7.5 6-13.5 13.5-13.5 5.4 0 9.6 3.1 12.1 7.6 1.8 3.2 4.3 5.9 7.9 5.9 4.2 0 7.5-3.4 7.5-7.5"
+    stroke="#FFFFFF"
+    stroke-opacity="0.32"
+    stroke-width="3"
+    stroke-linecap="round"
+  />
+  <circle cx="32" cy="32" r="18.5" stroke="#8BDFFF" stroke-opacity="0.65" stroke-width="2.75" stroke-dasharray="92 24" stroke-linecap="round" />
+  <path
+    d="M34.5 17.5L22.5 34h8.2l-1.8 12.5L41.5 29.5h-8.3l1.3-12z"
+    fill="url(#ll-bolt)"
+    stroke="#005CAD"
+    stroke-opacity="0.25"
+    stroke-width="1"
+    stroke-linejoin="round"
+  />
+</svg>
