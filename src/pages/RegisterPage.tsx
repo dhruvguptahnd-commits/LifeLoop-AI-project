@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, Lock, Mail, Sparkles, User } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, MailCheck, RefreshCw, Sparkles, User } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { registerSchema } from '@/lib/validation';
@@ -16,8 +16,15 @@ type RegisterValues = {
 
 export function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
-  const [serverMessage, setServerMessage] = useState<string | null>(null);
-  const { signUp } = useAuth();
+  const [serverError, setServerError] = useState<string | null>(null);
+  const [confirmationState, setConfirmationState] = useState<{
+    email: string;
+    message: string;
+    alreadyRegistered?: boolean;
+  } | null>(null);
+  const [resending, setResending] = useState(false);
+
+  const { signUp, resendConfirmation } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
 
@@ -31,21 +38,44 @@ export function RegisterPage() {
   });
 
   const onSubmit = async (values: RegisterValues) => {
-    setServerMessage(null);
+    setServerError(null);
+    setConfirmationState(null);
     try {
       const result = await signUp(values.display_name, values.email, values.password);
       if (result.needsEmailConfirmation) {
         const msg =
           result.message ||
           'Account created! Please check your email inbox to confirm your address before signing in.';
-        setServerMessage(msg);
-        pushToast({ kind: 'info', title: 'Confirm your email', description: msg });
+        setConfirmationState({
+          email: values.email.trim(),
+          message: msg,
+          alreadyRegistered: result.alreadyRegistered,
+        });
+        pushToast({
+          kind: 'info',
+          title: result.alreadyRegistered ? 'Account already exists' : 'Confirm your email',
+          description: msg,
+        });
         return;
       }
       pushToast({ kind: 'success', title: 'Workspace ready!', description: `Welcome, ${values.display_name}` });
       navigate('/dashboard', { replace: true });
     } catch (err) {
-      setServerMessage(err instanceof Error ? err.message : 'Unable to register.');
+      setServerError(err instanceof Error ? err.message : 'Unable to register.');
+    }
+  };
+
+  const handleResend = async () => {
+    if (!confirmationState) return;
+    setResending(true);
+    setServerError(null);
+    try {
+      await resendConfirmation(confirmationState.email);
+      pushToast({ kind: 'success', title: 'Confirmation email resent' });
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'Could not resend confirmation email.');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -96,81 +126,117 @@ export function RegisterPage() {
             <p className="text-sm text-ll-muted mt-1">Set up your profile and launch your dashboard.</p>
           </div>
 
-          {serverMessage && (
-            <div role="alert" className="p-3 rounded-xl bg-ll-bg-2 border border-ll-primary/35 text-sm text-ll-navy">
-              {serverMessage}
+          {serverError && (
+            <div role="alert" className="p-3.5 rounded-xl bg-[var(--ll-danger-bg)] border border-ll-danger/30 text-sm text-ll-danger">
+              {serverError}
             </div>
           )}
 
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-            <div>
-              <label htmlFor="reg-name" className="block text-xs font-semibold text-ll-navy mb-1.5">
-                Full name
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-ll-muted absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                <input
-                  id="reg-name"
-                  type="text"
-                  placeholder="Alex Chen"
-                  {...register('display_name')}
-                  className="ll-input w-full pl-10 pr-3.5 py-2.5 text-sm"
-                />
+          {confirmationState ? (
+            <div className="p-5 rounded-2xl bg-ll-bg-2 border border-ll-electric/45 space-y-4">
+              <div className="flex items-start gap-3">
+                <span className="w-10 h-10 rounded-xl bg-electric-gradient text-white flex items-center justify-center shrink-0">
+                  <MailCheck className="w-5 h-5" />
+                </span>
+                <div>
+                  <h3 className="font-display font-bold text-base text-ll-navy">
+                    {confirmationState.alreadyRegistered ? 'Email already registered' : 'Check your email inbox'}
+                  </h3>
+                  <p className="text-sm text-ll-muted mt-1">{confirmationState.message}</p>
+                </div>
               </div>
-              {errors.display_name && <p className="text-xs text-ll-danger mt-1">{errors.display_name.message}</p>}
-            </div>
 
-            <div>
-              <label htmlFor="reg-email" className="block text-xs font-semibold text-ll-navy mb-1.5">
-                Email address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-ll-muted absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                <input
-                  id="reg-email"
-                  type="email"
-                  placeholder="alex.chen@university.edu"
-                  {...register('email')}
-                  className="ll-input w-full pl-10 pr-3.5 py-2.5 text-sm"
-                />
-              </div>
-              {errors.email && <p className="text-xs text-ll-danger mt-1">{errors.email.message}</p>}
-            </div>
-
-            <div>
-              <label htmlFor="reg-password" className="block text-xs font-semibold text-ll-navy mb-1.5">
-                Create password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-ll-muted absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                <input
-                  id="reg-password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Minimum 8 characters"
-                  {...register('password')}
-                  className="ll-input w-full pl-10 pr-10 py-2.5 text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((s) => !s)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-ll-muted hover:text-ll-navy"
+              <div className="flex flex-wrap items-center gap-2.5 pt-2">
+                <Link
+                  to="/login"
+                  className="ll-btn-primary px-4 py-2 rounded-xl text-xs font-semibold"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
+                  Go to Sign In
+                </Link>
+                {!confirmationState.alreadyRegistered && (
+                  <button
+                    type="button"
+                    onClick={handleResend}
+                    disabled={resending}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-ll-surface-elevated border border-ll-border text-xs font-semibold text-ll-navy hover:border-ll-electric"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${resending ? 'animate-spin' : ''}`} />
+                    {resending ? 'Resending...' : 'Resend confirmation email'}
+                  </button>
+                )}
               </div>
-              {errors.password && <p className="text-xs text-ll-danger mt-1">{errors.password.message}</p>}
             </div>
+          ) : (
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+              <div>
+                <label htmlFor="reg-name" className="block text-xs font-semibold text-ll-navy mb-1.5">
+                  Full name
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-ll-muted absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                  <input
+                    id="reg-name"
+                    type="text"
+                    placeholder="Alex Chen"
+                    {...register('display_name')}
+                    className="ll-input w-full pl-10 pr-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                {errors.display_name && <p className="text-xs text-ll-danger mt-1">{errors.display_name.message}</p>}
+              </div>
 
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="ll-btn-primary w-full py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
-            >
-              <span>{isSubmitting ? 'Creating workspace...' : 'Create Workspace'}</span>
-              <Sparkles className="w-4 h-4" />
-            </button>
-          </form>
+              <div>
+                <label htmlFor="reg-email" className="block text-xs font-semibold text-ll-navy mb-1.5">
+                  Email address
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-ll-muted absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                  <input
+                    id="reg-email"
+                    type="email"
+                    placeholder="alex.chen@university.edu"
+                    {...register('email')}
+                    className="ll-input w-full pl-10 pr-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                {errors.email && <p className="text-xs text-ll-danger mt-1">{errors.email.message}</p>}
+              </div>
+
+              <div>
+                <label htmlFor="reg-password" className="block text-xs font-semibold text-ll-navy mb-1.5">
+                  Create password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-ll-muted absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                  <input
+                    id="reg-password"
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Minimum 8 characters"
+                    {...register('password')}
+                    className="ll-input w-full pl-10 pr-10 py-2.5 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((s) => !s)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-ll-muted hover:text-ll-navy"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {errors.password && <p className="text-xs text-ll-danger mt-1">{errors.password.message}</p>}
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="ll-btn-primary w-full py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
+              >
+                <span>{isSubmitting ? 'Creating workspace...' : 'Create Workspace'}</span>
+                <Sparkles className="w-4 h-4" />
+              </button>
+            </form>
+          )}
         </section>
       </main>
     </div>

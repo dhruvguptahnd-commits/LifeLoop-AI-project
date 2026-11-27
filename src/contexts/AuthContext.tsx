@@ -13,6 +13,7 @@ export interface AuthUser {
 
 export interface SignUpResult {
   needsEmailConfirmation: boolean;
+  alreadyRegistered?: boolean;
   message?: string;
 }
 
@@ -23,6 +24,8 @@ interface AuthContextValue {
   missingConfigReason: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (displayName: string, email: string, password: string) => Promise<SignUpResult>;
+  resendConfirmation: (email: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
   enterDemoMode: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -39,6 +42,23 @@ function mapSupabaseUser(sUser: User | null | undefined): AuthUser | null {
     displayName:
       (sUser.user_metadata?.display_name as string | undefined) || sUser.email?.split('@')[0] || 'Member',
   };
+}
+
+function formatAuthError(err: { message?: string; code?: string; status?: number }): string {
+  const raw = (err.message || '').trim();
+  const code = (err.code || '').toLowerCase();
+  const lower = raw.toLowerCase();
+
+  if (code === 'over_email_send_rate_limit' || lower.includes('rate limit')) {
+    return 'Email rate limit reached on Supabase built-in mail (approx. 2 emails/hour). Check your inbox/spam for the earlier confirmation link, wait a few minutes, or disable "Confirm email" in Supabase Dashboard -> Authentication -> Providers -> Email for local testing.';
+  }
+  if (code === 'email_not_confirmed' || lower.includes('email not confirmed')) {
+    return 'Email not confirmed yet. Open the confirmation link in your email inbox (or resend it below) before signing in.';
+  }
+  if (code === 'invalid_credentials' || lower.includes('invalid login credentials')) {
+    return 'Incorrect email or password. If you just registered, confirm your email first or reset your password.';
+  }
+  return raw || 'Authentication failed. Please try again.';
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -68,7 +88,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         .getSession()
         .then(({ data }) => {
           if (!active) return;
-          // Guard against a slower getSession() overwriting a newer onAuthStateChange event.
           if (authEventVersionRef.current !== initialVersion) {
             setLoading(false);
             return;
@@ -109,8 +128,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       missingConfigReason: supabaseMissingConfigReason,
       async signIn(email, password) {
         if (isSupabaseConfigured && supabase) {
-          const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-          if (error) throw new Error(error.message);
+          const { data, error } = await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          });
+          if (error) throw new Error(formatAuthError(error));
           setUser(mapSupabaseUser(data.user));
           return;
         }
@@ -124,27 +146,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       async signUp(displayName, email, password) {
         if (isSupabaseConfigured && supabase) {
+          const cleanEmail = email.trim();
           const { data, error } = await supabase.auth.signUp({
-            email,
+            email: cleanEmail,
             password,
             options: {
               emailRedirectTo: `${window.location.origin}/login`,
               data: {
-                display_name: displayName,
+                display_name: displayName.trim(),
                 timezone: getLocalTimezone(),
                 currency: 'USD',
               },
             },
           });
-          if (error) throw new Error(error.message);
+          if (error) throw new Error(formatAuthError(error));
+
+          // Supabase returns an empty identities array when email already exists and confirmation is enabled.
+          if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+            return {
+              needsEmailConfirmation: true,
+              alreadyRegistered: true,
+              message:
+                'An account with this email already exists. Try signing in, or check your inbox for the original confirmation link.',
+            };
+          }
+
           if (data.user && data.session) {
             setUser(mapSupabaseUser(data.user));
             return { needsEmailConfirmation: false };
           }
           return {
             needsEmailConfirmation: true,
-            message:
-              'Account created! Please check your email inbox and click the confirmation link before signing in.',
+            message: `Confirmation email sent to ${cleanEmail}. Open the link in your inbox (check Spam/Promotions too), then sign in.`,
           };
         }
         const demoUser: AuthUser = {
@@ -155,6 +188,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.setItem(DEMO_SESSION_KEY, JSON.stringify(demoUser));
         setUser(demoUser);
         return { needsEmailConfirmation: false };
+      },
+      async resendConfirmation(email) {
+        if (!isSupabaseConfigured || !supabase) return;
+        const { error } = await supabase.auth.resend({
+          type: 'signup',
+          email: email.trim(),
+          options: { emailRedirectTo: `${window.location.origin}/login` },
+        });
+        if (error) throw new Error(formatAuthError(error));
+      },
+      async sendPasswordReset(email) {
+        if (!isSupabaseConfigured || !supabase) return;
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: `${window.location.origin}/login`,
+        });
+        if (error) throw new Error(formatAuthError(error));
       },
       async enterDemoMode() {
         if (isSupabaseConfigured) {

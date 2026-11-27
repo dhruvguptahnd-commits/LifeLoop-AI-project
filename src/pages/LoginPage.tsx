@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, Mail, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { loginSchema } from '@/lib/validation';
@@ -16,14 +16,30 @@ type LoginFormValues = {
 export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
-  const { signIn, enterDemoMode, mode, missingConfigReason } = useAuth();
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resettingPw, setResettingPw] = useState(false);
+
+  const { signIn, resendConfirmation, sendPasswordReset, enterDemoMode, mode, missingConfigReason } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const redirectTo = (location.state as { from?: string } | null)?.from || '/dashboard';
 
+  // Surface any error returned by Supabase Auth redirect (e.g., expired confirmation link)
+  useEffect(() => {
+    const searchParams = new URLSearchParams(location.search);
+    const hashParams = new URLSearchParams(location.hash.replace(/^#/, ''));
+    const errDesc = searchParams.get('error_description') || hashParams.get('error_description');
+    if (errDesc) {
+      setServerError(errDesc.replace(/\+/g, ' '));
+    }
+  }, [location.search, location.hash]);
+
   const {
     register,
+    getValues,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
@@ -33,12 +49,54 @@ export function LoginPage() {
 
   const onSubmit = async (values: LoginFormValues) => {
     setServerError(null);
+    setInfoMessage(null);
+    setUnconfirmedEmail(null);
     try {
       await signIn(values.email, values.password);
       pushToast({ kind: 'success', title: 'Welcome back to LifeLoop AI' });
       navigate(redirectTo, { replace: true });
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Unable to sign in.');
+      const msg = err instanceof Error ? err.message : 'Unable to sign in.';
+      setServerError(msg);
+      if (msg.toLowerCase().includes('not confirmed')) {
+        setUnconfirmedEmail(values.email.trim());
+      }
+    }
+  };
+
+  const handleResend = async () => {
+    const email = unconfirmedEmail || getValues('email').trim();
+    if (!email) return;
+    setResending(true);
+    setServerError(null);
+    try {
+      await resendConfirmation(email);
+      setInfoMessage(`Confirmation link resent to ${email}. Check your inbox and spam folder.`);
+      pushToast({ kind: 'success', title: 'Confirmation email resent' });
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'Could not resend confirmation email.');
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    const email = getValues('email').trim();
+    if (!email || !email.includes('@')) {
+      setServerError('Enter your email address above first, then click Forgot password.');
+      return;
+    }
+    setResettingPw(true);
+    setServerError(null);
+    setInfoMessage(null);
+    try {
+      await sendPasswordReset(email);
+      setInfoMessage(`Password reset email sent to ${email}.`);
+      pushToast({ kind: 'success', title: 'Password reset link sent' });
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'Could not send reset email.');
+    } finally {
+      setResettingPw(false);
     }
   };
 
@@ -114,8 +172,25 @@ export function LoginPage() {
           </div>
 
           {serverError && (
-            <div role="alert" className="p-3 rounded-xl bg-[var(--ll-danger-bg)] border border-ll-danger/30 text-sm text-ll-danger">
-              {serverError}
+            <div role="alert" className="p-3.5 rounded-xl bg-[var(--ll-danger-bg)] border border-ll-danger/30 text-sm text-ll-danger space-y-2">
+              <p>{serverError}</p>
+              {unconfirmedEmail && (
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  disabled={resending}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ll-surface-elevated border border-ll-danger/30 text-xs font-semibold text-ll-navy hover:border-ll-electric"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${resending ? 'animate-spin' : ''}`} />
+                  {resending ? 'Sending...' : 'Resend confirmation email'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {infoMessage && (
+            <div role="status" className="p-3.5 rounded-xl bg-ll-bg-2 border border-ll-primary/35 text-sm text-ll-navy">
+              {infoMessage}
             </div>
           )}
 
@@ -139,9 +214,21 @@ export function LoginPage() {
             </div>
 
             <div>
-              <label htmlFor="login-password" className="block text-xs font-semibold text-ll-navy mb-1.5">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label htmlFor="login-password" className="block text-xs font-semibold text-ll-navy">
+                  Password
+                </label>
+                {mode === 'full' && (
+                  <button
+                    type="button"
+                    onClick={handleForgotPassword}
+                    disabled={resettingPw}
+                    className="text-xs font-semibold text-ll-primary-accessible hover:underline"
+                  >
+                    {resettingPw ? 'Sending reset...' : 'Forgot password?'}
+                  </button>
+                )}
+              </div>
               <div className="relative">
                 <Lock className="w-4 h-4 text-ll-muted absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
                 <input
