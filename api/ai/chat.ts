@@ -15,18 +15,27 @@ const chatRequestSchema = z.object({
     .optional(),
 });
 
+const flexibleIsoDate = z.preprocess((val) => {
+  if (typeof val !== 'string') return val;
+  const trimmed = val.trim();
+  if (!trimmed) return undefined;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return `${trimmed}T12:00:00.000Z`;
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? trimmed : parsed.toISOString();
+}, z.string().datetime({ offset: true }));
+
 const createTaskArgs = z.object({
   title: z.string().trim().min(1).max(240),
   description: z.string().trim().max(1000).optional(),
   priority: z.enum(['low', 'medium', 'high']).default('medium'),
   category: z.string().trim().max(60).default('Personal'),
-  due_at: z.string().datetime({ offset: true }).optional(),
+  due_at: flexibleIsoDate.optional(),
 });
 
 const createReminderArgs = z.object({
   title: z.string().trim().min(1).max(240),
   description: z.string().trim().max(1000).optional(),
-  remind_at: z.string().datetime({ offset: true }),
+  remind_at: flexibleIsoDate,
   recurrence: z.enum(['none', 'daily', 'weekly', 'monthly']).default('none'),
 });
 
@@ -47,8 +56,8 @@ const createBillArgs = z.object({
   title: z.string().trim().min(1).max(200),
   amount: z.number().nonnegative().max(1_000_000),
   category: z.string().trim().max(60).default('Utilities'),
-  due_date: z.string().datetime({ offset: true }).optional(),
-  bill_date: z.string().datetime({ offset: true }).optional(),
+  due_date: flexibleIsoDate.optional(),
+  bill_date: flexibleIsoDate.optional(),
   notes: z.string().trim().max(500).optional(),
   paid: z.boolean().default(false),
 });

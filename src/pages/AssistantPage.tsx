@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, RotateCcw, Send, Sparkles, Trash2, Undo2, Zap } from 'lucide-react';
+import {
+  CheckCircle2,
+  Mic,
+  MicOff,
+  RotateCcw,
+  Send,
+  Sparkles,
+  Trash2,
+  Undo2,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
 import { useToast } from '@/contexts/ToastContext';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import {
@@ -9,7 +21,7 @@ import {
   sendAssistantMessage,
   undoAssistantAction,
 } from '@/services/dataService';
-import { createId } from '@/lib/utils';
+import { cn, createId } from '@/lib/utils';
 import { formatDateTimeInTz } from '@/utils/dateUtils';
 import type { AIProposedAction, ChatMessage } from '@/types';
 import { AiOrbAvatar } from '@/components/ui/LogoMark';
@@ -22,15 +34,59 @@ const SUGGESTED_PROMPTS = [
   'What should I prioritize first today?',
 ];
 
+const VOICE_LANGS = [
+  { code: 'en-IN', label: 'EN (India)' },
+  { code: 'en-US', label: 'EN (US)' },
+  { code: 'hi-IN', label: 'हिन्दी / Hinglish' },
+];
+
+interface SpeechRecognitionInstance {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }>;
+}
+
+function getSpeechRecognitionCtor(): (new () => SpeechRecognitionInstance) | null {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecognitionInstance;
+    webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+  };
+  return win.SpeechRecognition || win.webkitSpeechRecognition || null;
+}
+
+function cleanSpeechText(text: string): string {
+  return text
+    .replace(/[*_`#>-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function AssistantPage() {
   const { data: workspace, health, invalidateWorkspace } = useWorkspace();
   const { pushToast } = useToast();
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadChatHistory());
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState('en-IN');
+  const [autoSpeak, setAutoSpeak] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
   const timezone = workspace?.profile?.timezone || 'UTC';
+  const speechSupported = Boolean(getSpeechRecognitionCtor());
+  const ttsSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
 
   useEffect(() => {
     saveChatHistory(messages);
@@ -38,6 +94,30 @@ export function AssistantPage() {
       threadRef.current.scrollTop = threadRef.current.scrollHeight;
     }
   }, [messages]);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+      if (ttsSupported) window.speechSynthesis.cancel();
+    };
+  }, [ttsSupported]);
+
+  const speakMessage = (msgId: string, text: string) => {
+    if (!ttsSupported) return;
+    if (speakingMsgId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(cleanSpeechText(text));
+    utterance.lang = voiceLang;
+    utterance.rate = 1.02;
+    utterance.onend = () => setSpeakingMsgId(null);
+    utterance.onerror = () => setSpeakingMsgId(null);
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utterance);
+  };
 
   const sendPrompt = async (promptText: string) => {
     const trimmed = promptText.trim();
@@ -76,6 +156,10 @@ export function AssistantPage() {
       };
       setMessages((prev) => [...prev, assistantMsg]);
 
+      if (autoSpeak && ttsSupported) {
+        speakMessage(assistantMsg.id, assistantMsg.content);
+      }
+
       if (res.actions?.some((a) => a.executed)) {
         await invalidateWorkspace();
       }
@@ -96,6 +180,67 @@ export function AssistantPage() {
     } finally {
       setSending(false);
     }
+  };
+
+  const toggleVoiceInput = () => {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      pushToast({
+        kind: 'error',
+        title: 'Voice input unsupported',
+        description: 'Use Chrome or Edge to enable microphone voice commands.',
+      });
+      return;
+    }
+
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+
+    const recognition = new Ctor();
+    recognition.lang = voiceLang;
+    recognition.interimResults = true;
+    recognition.continuous = false;
+
+    let finalTranscript = '';
+
+    recognition.onresult = (event) => {
+      let combined = '';
+      for (let i = 0; i < event.results.length; i += 1) {
+        const result = event.results[i];
+        const part = result[0]?.transcript ?? '';
+        combined += part;
+        if (result.isFinal) {
+          finalTranscript += `${part} `;
+        }
+      }
+      setInput(combined.trim());
+    };
+
+    recognition.onerror = (event) => {
+      setListening(false);
+      if (event.error && event.error !== 'no-speech' && event.error !== 'aborted') {
+        pushToast({
+          kind: 'error',
+          title: 'Microphone error',
+          description: `Voice capture failed (${event.error}). Check browser mic permission.`,
+        });
+      }
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+      const spoken = finalTranscript.trim();
+      if (spoken) {
+        void sendPrompt(spoken);
+      }
+    };
+
+    recognitionRef.current = recognition;
+    setListening(true);
+    recognition.start();
   };
 
   const handleUndoAction = async (msgId: string, action: AIProposedAction) => {
@@ -119,12 +264,14 @@ export function AssistantPage() {
   };
 
   const handleClearChat = () => {
+    if (ttsSupported) window.speechSynthesis.cancel();
+    setSpeakingMsgId(null);
     const initial: ChatMessage[] = [
       {
         id: 'msg_welcome',
         role: 'assistant',
         content:
-          "Hello! I'm your LifeLoop AI assistant. I can help organize your day, manage tasks, add shopping items and keep track of reminders. What would you like to do?",
+          "Hello! I'm your LifeLoop AI assistant. You can type or tap the mic to manage tasks, bills, shopping items, and reminders. What would you like to do?",
         timestamp: new Date().toISOString(),
       },
     ];
@@ -139,7 +286,7 @@ export function AssistantPage() {
         <div className="flex items-center gap-3.5">
           <AiOrbAvatar size="lg" />
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="font-display font-bold text-xl text-ll-navy">LifeLoop Copilot</h1>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-ll-bg-2 border border-ll-electric/40 text-[11px] font-semibold text-ll-primary-accessible">
                 <Zap className="w-3 h-3" />
@@ -149,19 +296,54 @@ export function AssistantPage() {
               </span>
             </div>
             <p className="text-xs text-ll-muted mt-1">
-              Timezone: <span className="font-mono">{timezone}</span> · Executes verified database actions with Undo
+              Timezone: <span className="font-mono">{timezone}</span> · Voice &amp; text actions with Undo
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleClearChat}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-ll-border text-xs font-semibold text-ll-muted hover:text-ll-navy self-start sm:self-auto"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-          Reset Chat
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <select
+            aria-label="Voice language"
+            value={voiceLang}
+            onChange={(e) => setVoiceLang(e.target.value)}
+            className="ll-input px-2.5 py-1.5 text-xs font-semibold"
+          >
+            {VOICE_LANGS.map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.label}
+              </option>
+            ))}
+          </select>
+
+          {ttsSupported && (
+            <button
+              type="button"
+              onClick={() => {
+                if (autoSpeak) window.speechSynthesis.cancel();
+                setAutoSpeak((s) => !s);
+              }}
+              aria-label={autoSpeak ? 'Disable voice replies' : 'Enable voice replies'}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors',
+                autoSpeak
+                  ? 'bg-ll-bg-2 border-ll-electric text-ll-primary-accessible'
+                  : 'border-ll-border text-ll-muted hover:text-ll-navy',
+              )}
+            >
+              {autoSpeak ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              <span>{autoSpeak ? 'Voice On' : 'Voice Off'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleClearChat}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-ll-border text-xs font-semibold text-ll-muted hover:text-ll-navy"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Reset
+          </button>
+        </div>
       </div>
 
       {/* Suggested Prompts */}
@@ -246,9 +428,21 @@ export function AssistantPage() {
                 </div>
               ))}
 
-              <p className="text-[10px] font-mono text-ll-muted px-1">
-                {formatDateTimeInTz(msg.timestamp, timezone, 'h:mm a')}
-              </p>
+              <div className="flex items-center gap-2 px-1">
+                <p className="text-[10px] font-mono text-ll-muted">
+                  {formatDateTimeInTz(msg.timestamp, timezone, 'h:mm a')}
+                </p>
+                {msg.role === 'assistant' && !msg.error && ttsSupported && (
+                  <button
+                    type="button"
+                    onClick={() => speakMessage(msg.id, msg.content)}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-ll-primary-accessible hover:underline"
+                  >
+                    <Volume2 className="w-3 h-3" />
+                    <span>{speakingMsgId === msg.id ? 'Stop' : 'Listen'}</span>
+                  </button>
+                )}
+              </div>
             </div>
           </motion.div>
         ))}
@@ -279,10 +473,31 @@ export function AssistantPage() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           maxLength={1000}
-          placeholder="Ask LifeLoop AI in English or Hinglish — tasks, bills, reminders, shopping, or day planning..."
+          placeholder={
+            listening
+              ? 'Listening... speak your command now'
+              : 'Ask LifeLoop AI by voice or text (English / Hinglish)...'
+          }
           aria-label="Message LifeLoop AI"
           className="flex-1 bg-transparent px-2 py-2 text-sm text-ll-navy placeholder:text-ll-muted focus:outline-none"
         />
+        {speechSupported && (
+          <button
+            type="button"
+            onClick={toggleVoiceInput}
+            disabled={sending}
+            aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+            title={listening ? 'Stop listening' : 'Speak command'}
+            className={cn(
+              'w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0',
+              listening
+                ? 'bg-ll-danger text-white ring-4 ring-ll-danger/25 animate-pulse'
+                : 'bg-ll-bg-2 border border-ll-border text-ll-primary-accessible hover:border-ll-electric',
+            )}
+          >
+            {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+        )}
         <button
           type="submit"
           disabled={sending || !input.trim()}

@@ -79,7 +79,11 @@ export function DashboardPage() {
   );
 
   const unpaidBills = useMemo(
-    () => (workspace?.bills ?? []).filter((b) => !b.paid).slice(0, 3),
+    () =>
+      (workspace?.bills ?? [])
+        .filter((b) => !b.paid)
+        .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
+        .slice(0, 3),
     [workspace],
   );
 
@@ -496,31 +500,41 @@ export function DashboardPage() {
             />
           ) : (
             <div className="space-y-2.5">
-              {unpaidBills.map((bill) => (
-                <div
-                  key={bill.id}
-                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-ll-bg-2/70 border border-ll-border"
-                >
-                  <div className="min-w-0">
-                    <p className="font-semibold text-sm text-ll-navy truncate">{bill.title}</p>
-                    <p className="font-mono text-xs text-ll-muted tabular-nums">
-                      Due {formatDateTimeInTz(bill.due_date, timezone, 'MMM d, yyyy')}
-                    </p>
+              {unpaidBills.map((bill) => {
+                const isOverdue = new Date(bill.due_date).getTime() < Date.now();
+                return (
+                  <div
+                    key={bill.id}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-ll-bg-2/70 border border-ll-border"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="font-semibold text-sm text-ll-navy truncate">{bill.title}</p>
+                        {isOverdue && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[var(--ll-danger-bg)] text-ll-danger text-[10px] font-bold uppercase shrink-0">
+                            Overdue
+                          </span>
+                        )}
+                      </div>
+                      <p className={cn('font-mono text-xs tabular-nums', isOverdue ? 'text-ll-danger' : 'text-ll-muted')}>
+                        Due {formatDateTimeInTz(bill.due_date, timezone, 'MMM d, yyyy')}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="font-mono font-semibold text-sm text-ll-navy tabular-nums">
+                        {formatCurrency(bill.amount, currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handlePayBill(bill.id, bill.title)}
+                        className="px-3 py-1.5 rounded-lg ll-btn-primary text-xs font-semibold"
+                      >
+                        Mark Paid
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <span className="font-mono font-semibold text-sm text-ll-navy tabular-nums">
-                      {formatCurrency(bill.amount, currency)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handlePayBill(bill.id, bill.title)}
-                      className="px-3 py-1.5 rounded-lg ll-btn-primary text-xs font-semibold"
-                    >
-                      Mark Paid
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </motion.section>

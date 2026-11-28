@@ -249,11 +249,30 @@ export function ShoppingPage() {
         </section>
 
         <section className="lg:col-span-5 ll-glass-card p-6 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="font-display font-bold text-lg text-ll-navy">Purchased</h2>
-            <span className="px-2.5 py-0.5 rounded-full bg-[var(--ll-success-bg)] text-ll-success text-xs font-semibold tabular-nums">
-              {purchased.length} items
-            </span>
+            <div className="flex items-center gap-2">
+              {purchased.length > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await Promise.all(purchased.map((item) => deleteShoppingItem(item.id)));
+                      await invalidateWorkspace();
+                      pushToast({ kind: 'info', title: `Cleared ${purchased.length} purchased item(s)` });
+                    } catch (err) {
+                      pushToast({ kind: 'error', title: 'Clear failed', description: (err as Error).message });
+                    }
+                  }}
+                  className="text-[11px] font-semibold text-ll-muted hover:text-ll-danger transition-colors"
+                >
+                  Clear all
+                </button>
+              )}
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--ll-success-bg)] text-ll-success text-xs font-semibold tabular-nums">
+                {purchased.length} items
+              </span>
+            </div>
           </div>
 
           {purchased.length === 0 ? (
