@@ -77,11 +77,16 @@ export async function compressImageForAnalysis(file: File): Promise<{ base64: st
     ctx.drawImage(img, 0, 0, width, height);
 
     const outMime = mime === 'image/png' && file.size < 900_000 ? 'image/png' : 'image/jpeg';
-    const dataUrl = canvas.toDataURL(outMime, 0.86);
+    let dataUrl = canvas.toDataURL(outMime, 0.86);
+    let finalMime = outMime;
+    if (dataUrl.length > 3_200_000) {
+      finalMime = 'image/jpeg';
+      dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+    }
     const commaIdx = dataUrl.indexOf(',');
     return {
       base64: commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl,
-      mimeType: outMime,
+      mimeType: finalMime,
     };
   } finally {
     URL.revokeObjectURL(objectUrl);

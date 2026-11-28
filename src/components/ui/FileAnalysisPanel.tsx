@@ -35,7 +35,7 @@ export function FileAnalysisPanel({
   onCreateBill,
   onDismiss,
 }: FileAnalysisPanelProps) {
-  const [showRawText, setShowRawText] = useState(false);
+  const [showRawText, setShowRawText] = useState(true);
   const [copied, setCopied] = useState(false);
 
   if (!analyzing && !analysis) return null;
