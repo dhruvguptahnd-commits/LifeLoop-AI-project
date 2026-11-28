@@ -1,6 +1,18 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronDown, ChevronUp, Copy, FileSearch, Loader2, Sparkles, Wand2, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  FileSearch,
+  ListChecks,
+  Loader2,
+  Receipt,
+  Sparkles,
+  Wand2,
+  X,
+} from 'lucide-react';
 import type { FileAnalysisResult } from '@/types';
 import { formatCurrency } from '@/lib/utils';
 
@@ -39,6 +51,8 @@ export function FileAnalysisPanel({
     }
   };
 
+  const displayCurrency = analysis?.currency || currency;
+
   return (
     <AnimatePresence mode="wait">
       {analyzing ? (
@@ -51,8 +65,8 @@ export function FileAnalysisPanel({
         >
           <Loader2 className="w-4 h-4 animate-spin text-ll-primary-accessible shrink-0" />
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-ll-navy">Extracting &amp; analyzing file content...</p>
-            <p className="text-[11px] text-ll-muted">Reading PDF, DOCX, text, or receipt details automatically</p>
+            <p className="text-xs font-semibold text-ll-navy">Deeply extracting &amp; analyzing file content...</p>
+            <p className="text-[11px] text-ll-muted">Parsing PDF, DOCX, line items, vendor, dates &amp; action items</p>
           </div>
         </motion.div>
       ) : analysis ? (
@@ -71,12 +85,23 @@ export function FileAnalysisPanel({
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <p className="text-xs font-bold text-ll-navy truncate">File Analysis: {analysis.fileName}</p>
+                  <p className="text-xs font-bold text-ll-navy truncate">Deep Analysis: {analysis.fileName}</p>
                   <span className="px-2 py-0.5 rounded-full bg-ll-surface-elevated border border-ll-border text-[10px] font-semibold uppercase text-ll-primary-accessible">
                     {analysis.documentType}
                   </span>
+                  {analysis.paymentStatus && analysis.paymentStatus !== 'unknown' && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
+                        analysis.paymentStatus === 'paid'
+                          ? 'bg-[var(--ll-success-bg)] text-ll-success'
+                          : 'bg-[var(--ll-warning-bg)] text-ll-warning'
+                      }`}
+                    >
+                      {analysis.paymentStatus}
+                    </span>
+                  )}
                   <span className="px-2 py-0.5 rounded-full bg-ll-surface-elevated border border-ll-border text-[10px] font-mono text-ll-muted">
-                    {analysis.source === 'ai' ? 'AI Extracted' : 'Auto Extracted'}
+                    {analysis.source === 'ai' ? 'AI Deep Extract' : 'Auto Extract'}
                   </span>
                 </div>
               </div>
@@ -95,25 +120,37 @@ export function FileAnalysisPanel({
 
           <p className="text-xs text-ll-navy leading-relaxed">{analysis.summary}</p>
 
-          {(analysis.suggestedTitle ||
-            analysis.suggestedAmount !== null && analysis.suggestedAmount !== undefined ||
+          {(analysis.vendor ||
+            analysis.suggestedTitle ||
+            (analysis.suggestedAmount !== null && analysis.suggestedAmount !== undefined) ||
             analysis.suggestedCategory ||
+            analysis.referenceNumber ||
             analysis.suggestedBillDate ||
             analysis.suggestedDueDate) && (
             <div className="flex flex-wrap gap-1.5">
-              {analysis.suggestedTitle && (
+              {analysis.vendor && (
+                <span className="px-2.5 py-1 rounded-lg bg-ll-surface-elevated border border-ll-border text-[11px] text-ll-navy">
+                  <strong>Vendor:</strong> {analysis.vendor}
+                </span>
+              )}
+              {analysis.suggestedTitle && analysis.suggestedTitle !== analysis.vendor && (
                 <span className="px-2.5 py-1 rounded-lg bg-ll-surface-elevated border border-ll-border text-[11px] text-ll-navy">
                   <strong>Title:</strong> {analysis.suggestedTitle}
                 </span>
               )}
               {typeof analysis.suggestedAmount === 'number' && !Number.isNaN(analysis.suggestedAmount) && (
                 <span className="px-2.5 py-1 rounded-lg bg-ll-surface-elevated border border-ll-border text-[11px] font-mono text-ll-primary-accessible font-semibold">
-                  Amount: {formatCurrency(analysis.suggestedAmount, currency)}
+                  Amount: {formatCurrency(analysis.suggestedAmount, displayCurrency)}
                 </span>
               )}
               {analysis.suggestedCategory && (
                 <span className="px-2.5 py-1 rounded-lg bg-ll-surface-elevated border border-ll-border text-[11px] text-ll-navy">
                   <strong>Category:</strong> {analysis.suggestedCategory}
+                </span>
+              )}
+              {analysis.referenceNumber && (
+                <span className="px-2.5 py-1 rounded-lg bg-ll-surface-elevated border border-ll-border text-[11px] font-mono text-ll-muted">
+                  Ref: {analysis.referenceNumber}
                 </span>
               )}
               {analysis.suggestedBillDate && (
@@ -126,6 +163,47 @@ export function FileAnalysisPanel({
                   Due: {analysis.suggestedDueDate}
                 </span>
               )}
+            </div>
+          )}
+
+          {analysis.lineItems && analysis.lineItems.length > 0 && (
+            <div className="rounded-xl bg-ll-surface-elevated/80 border border-ll-border p-2.5 space-y-1">
+              <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-ll-navy">
+                <Receipt className="w-3 h-3 text-ll-primary-accessible" />
+                Line Items Breakdown
+              </p>
+              <div className="divide-y divide-ll-border/60">
+                {analysis.lineItems.slice(0, 6).map((item, idx) => (
+                  <div key={idx} className="flex items-center justify-between gap-2 py-1 text-[11px]">
+                    <span className="text-ll-navy truncate">{item.label}</span>
+                    {typeof item.amount === 'number' && (
+                      <span className="font-mono font-semibold text-ll-primary-accessible shrink-0">
+                        {formatCurrency(item.amount, displayCurrency)}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {analysis.actionItems && analysis.actionItems.length > 0 && (
+            <div className="rounded-xl bg-ll-surface-elevated/80 border border-ll-border p-2.5 space-y-1">
+              <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-ll-navy">
+                <ListChecks className="w-3 h-3 text-ll-primary-accessible" />
+                Recommended Next Steps
+              </p>
+              <ul className="space-y-1 text-[11px] text-ll-muted">
+                {analysis.actionItems.slice(0, 4).map((act, idx) => (
+                  <li key={idx} className="flex items-center justify-between gap-2">
+                    <span className="text-ll-navy">• {act.title}</span>
+                    <span className="font-mono text-[10px] uppercase text-ll-primary-accessible shrink-0">
+                      {act.kind}
+                      {act.dueDate ? ` · ${act.dueDate}` : ''}
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
 

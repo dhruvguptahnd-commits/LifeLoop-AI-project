@@ -920,21 +920,21 @@ export function TasksPage() {
                   onSelectFile={async (file) => {
                     if (!user) return;
                     setTaskError(null);
+                    setAnalyzingTaskFile(true);
                     try {
-                      const uploaded = await uploadAttachment(user.id, 'task', file);
+                      const [uploaded, analysis] = await Promise.all([
+                        uploadAttachment(user.id, 'task', file),
+                        analyzeUploadedFile(file),
+                      ]);
                       if (uploaded.attachment_path) {
                         setStagedTaskAttachments((prev) => [...prev, uploaded.attachment_path!]);
                       }
                       setTaskAttachment(uploaded);
-                      setAnalyzingTaskFile(true);
-                      try {
-                        const analysis = await analyzeUploadedFile(file);
-                        setTaskAnalysis(analysis);
-                      } finally {
-                        setAnalyzingTaskFile(false);
-                      }
+                      setTaskAnalysis(analysis);
                     } catch (err) {
                       setTaskError((err as Error).message);
+                    } finally {
+                      setAnalyzingTaskFile(false);
                     }
                   }}
                   onOpenFile={taskAttachment ? () => openAttachment(taskAttachment) : undefined}
@@ -1084,21 +1084,21 @@ export function TasksPage() {
                   onSelectFile={async (file) => {
                     if (!user) return;
                     setRemError(null);
+                    setAnalyzingRemFile(true);
                     try {
-                      const uploaded = await uploadAttachment(user.id, 'reminder', file);
+                      const [uploaded, analysis] = await Promise.all([
+                        uploadAttachment(user.id, 'reminder', file),
+                        analyzeUploadedFile(file),
+                      ]);
                       if (uploaded.attachment_path) {
                         setStagedRemAttachments((prev) => [...prev, uploaded.attachment_path!]);
                       }
                       setRemAttachment(uploaded);
-                      setAnalyzingRemFile(true);
-                      try {
-                        const analysis = await analyzeUploadedFile(file);
-                        setRemAnalysis(analysis);
-                      } finally {
-                        setAnalyzingRemFile(false);
-                      }
+                      setRemAnalysis(analysis);
                     } catch (err) {
                       setRemError((err as Error).message);
+                    } finally {
+                      setAnalyzingRemFile(false);
                     }
                   }}
                   onOpenFile={remAttachment ? () => openAttachment(remAttachment) : undefined}

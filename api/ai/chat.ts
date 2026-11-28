@@ -200,9 +200,10 @@ export async function POST(request: Request): Promise<Response> {
     let tz = parsed.data.timezone || 'UTC';
     let emailMakeEnabled = true;
     let profileMakeUrl = '';
-    if (sbCtx) {
-      try {
-        const profiles = await supabaseRest<
+
+    // Fetch profile in parallel so it does not block the Gemini request when timezone is already provided
+    const profilePromise = sbCtx
+      ? supabaseRest<
           Array<{
             display_name?: string;
             timezone?: string;
@@ -211,15 +212,16 @@ export async function POST(request: Request): Promise<Response> {
         >(
           sbCtx,
           `profiles?id=eq.${encodeURIComponent(sbCtx.userId)}&select=display_name,timezone,notification_prefs`,
-        );
-        if (profiles[0]?.display_name) profileName = profiles[0].display_name;
-        if (!parsed.data.timezone && profiles[0]?.timezone) tz = profiles[0].timezone;
-        if (profiles[0]?.notification_prefs?.emailMake === false) emailMakeEnabled = false;
-        if (profiles[0]?.notification_prefs?.makeWebhookUrl) {
-          profileMakeUrl = profiles[0].notification_prefs.makeWebhookUrl;
-        }
-      } catch {
-        // Keep defaults if profile query fails
+        ).catch(() => [])
+      : Promise.resolve([]);
+
+    if (!parsed.data.timezone) {
+      const profiles = await profilePromise;
+      if (profiles[0]?.display_name) profileName = profiles[0].display_name;
+      if (profiles[0]?.timezone) tz = profiles[0].timezone;
+      if (profiles[0]?.notification_prefs?.emailMake === false) emailMakeEnabled = false;
+      if (profiles[0]?.notification_prefs?.makeWebhookUrl) {
+        profileMakeUrl = profiles[0].notification_prefs.makeWebhookUrl;
       }
     }
 
@@ -251,9 +253,9 @@ export async function POST(request: Request): Promise<Response> {
     }));
     contents.push({ role: 'user', parts: [{ text: parsed.data.message }] });
 
-    const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
+    const primaryModel = process.env.GEMINI_FAST_MODEL?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-3.1-flash-lite';
     const fallbackModels = Array.from(
-      new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']),
+      new Set([primaryModel, 'gemini-flash-lite-latest', 'gemini-3.5-flash']),
     );
     let activeModel = primaryModel;
 
@@ -262,7 +264,7 @@ export async function POST(request: Request): Promise<Response> {
       payloadContents: Array<Record<string, unknown>>,
     ) => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 18_000);
+      const timeout = setTimeout(() => controller.abort(), 12_000);
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`,
@@ -276,7 +278,7 @@ export async function POST(request: Request): Promise<Response> {
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents: payloadContents,
               tools: [{ functionDeclarations: toolDeclarations }],
-              generationConfig: { temperature: 0.25 },
+              generationConfig: { temperature: 0.2, maxOutputTokens: 650 },
             }),
             signal: controller.signal,
           },
@@ -390,6 +392,12 @@ export async function POST(request: Request): Promise<Response> {
           });
           const row = created[0];
           if (row) {
+            const profiles = await profilePromise;
+            if (profiles[0]?.display_name) profileName = profiles[0].display_name;
+            if (profiles[0]?.notification_prefs?.emailMake === false) emailMakeEnabled = false;
+            if (profiles[0]?.notification_prefs?.makeWebhookUrl) {
+              profileMakeUrl = profiles[0].notification_prefs.makeWebhookUrl;
+            }
             const safeProfileHook =
               /^https:\/\/hook(?:\.[a-z0-9-]+)?\.(?:make|integromat)\.com\/[A-Za-z0-9_-]{8,}$/i.test(
                 profileMakeUrl,

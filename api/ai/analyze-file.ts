@@ -10,11 +10,33 @@ const analyzeRequestSchema = z.object({
 const aiOutputSchema = z.object({
   summary: z.string().min(1),
   documentType: z.enum(['bill', 'receipt', 'statement', 'task', 'note', 'other']).default('other'),
+  vendor: z.string().nullable().optional(),
+  currency: z.string().nullable().optional(),
+  paymentStatus: z.enum(['paid', 'unpaid', 'unknown']).optional(),
+  referenceNumber: z.string().nullable().optional(),
   suggestedTitle: z.string().nullable().optional(),
   suggestedCategory: z.string().nullable().optional(),
   suggestedAmount: z.number().nullable().optional(),
   suggestedBillDate: z.string().nullable().optional(),
   suggestedDueDate: z.string().nullable().optional(),
+  lineItems: z
+    .array(
+      z.object({
+        label: z.string(),
+        amount: z.number().nullable().optional(),
+      }),
+    )
+    .optional(),
+  actionItems: z
+    .array(
+      z.object({
+        title: z.string(),
+        kind: z.enum(['task', 'reminder', 'bill']).default('task'),
+        dueDate: z.string().nullable().optional(),
+        priority: z.enum(['low', 'medium', 'high']).optional(),
+      }),
+    )
+    .optional(),
   keyPoints: z.array(z.string()).default([]),
   extractedText: z.string().optional(),
 });
@@ -41,12 +63,11 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const prompt = [
-      'You are LifeLoop AI document analyzer.',
-      'Analyze the uploaded file and return ONLY valid JSON (no markdown fences) matching:',
-      '{"summary":"2-3 sentence summary","documentType":"bill|receipt|statement|task|note|other","suggestedTitle":"short title or null","suggestedCategory":"Housing|Utilities|Internet & Phone|Cloud & Subscriptions|Transport|Education|Other|Personal|Work","suggestedAmount":number_or_null,"suggestedBillDate":"YYYY-MM-DD or null","suggestedDueDate":"YYYY-MM-DD or null","keyPoints":["bullet 1","bullet 2"],"extractedText":"full text if image OCR, else omit"}',
-      `File name: ${fileName}`,
-      `MIME type: ${mimeType}`,
-      extractedText ? `Extracted text:\n${extractedText.slice(0, 12_000)}` : 'No text layer; inspect the attached image.',
+      'You are LifeLoop AI deep document analyzer. Extract structured details fast and accurately.',
+      'Return ONLY valid JSON (no markdown fences) matching:',
+      '{"summary":"2-3 sentence executive summary","documentType":"bill|receipt|statement|task|note|other","vendor":"merchant/company or null","currency":"USD|INR|EUR|GBP or null","paymentStatus":"paid|unpaid|unknown","referenceNumber":"invoice/order/account # or null","suggestedTitle":"short clear title or null","suggestedCategory":"Housing|Utilities|Internet & Phone|Cloud & Subscriptions|Transport|Education|Other|Personal|Work","suggestedAmount":number_or_null,"suggestedBillDate":"YYYY-MM-DD or null","suggestedDueDate":"YYYY-MM-DD or null","lineItems":[{"label":"item/charge","amount":number_or_null}],"actionItems":[{"title":"concrete next step","kind":"task|reminder|bill","dueDate":"YYYY-MM-DD or null","priority":"low|medium|high"}],"keyPoints":["bullet 1","bullet 2"],"extractedText":"full OCR text if image, else omit"}',
+      `File: ${fileName} (${mimeType})`,
+      extractedText ? `Content:\n${extractedText.slice(0, 12_000)}` : 'No text layer; inspect attached image.',
     ].join('\n');
 
     const parts: Array<Record<string, unknown>> = [{ text: prompt }];
@@ -59,10 +80,15 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
-    const candidates = Array.from(new Set([primaryModel, 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']));
+    // Prioritize fastest Flash-Lite models first for sub-2s analysis
+    const primaryModel = process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-3.1-flash-lite';
+    const candidates = Array.from(
+      new Set([primaryModel, 'gemini-flash-lite-latest', process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash']),
+    );
 
     for (const model of candidates) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10_000);
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -76,9 +102,11 @@ export async function POST(request: Request): Promise<Response> {
               contents: [{ role: 'user', parts }],
               generationConfig: {
                 temperature: 0.1,
+                maxOutputTokens: 900,
                 responseMimeType: 'application/json',
               },
             }),
+            signal: controller.signal,
           },
         );
         if (!res.ok) continue;
@@ -97,11 +125,17 @@ export async function POST(request: Request): Promise<Response> {
               extractedText: parsedAi.data.extractedText || extractedText,
               summary: parsedAi.data.summary,
               documentType: parsedAi.data.documentType,
+              vendor: parsedAi.data.vendor ?? null,
+              currency: parsedAi.data.currency ?? null,
+              paymentStatus: parsedAi.data.paymentStatus ?? 'unknown',
+              referenceNumber: parsedAi.data.referenceNumber ?? null,
               suggestedTitle: parsedAi.data.suggestedTitle ?? null,
               suggestedCategory: parsedAi.data.suggestedCategory ?? null,
               suggestedAmount: parsedAi.data.suggestedAmount ?? null,
               suggestedBillDate: parsedAi.data.suggestedBillDate ?? null,
               suggestedDueDate: parsedAi.data.suggestedDueDate ?? null,
+              lineItems: parsedAi.data.lineItems ?? [],
+              actionItems: parsedAi.data.actionItems ?? [],
               keyPoints: parsedAi.data.keyPoints ?? [],
               source: 'ai',
             },
@@ -109,6 +143,8 @@ export async function POST(request: Request): Promise<Response> {
         }
       } catch {
         // try next candidate model
+      } finally {
+        clearTimeout(timeout);
       }
     }
 

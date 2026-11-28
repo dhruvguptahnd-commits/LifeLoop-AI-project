@@ -177,11 +177,22 @@ export interface FileAnalysisResult {
   extractedText: string;
   summary: string;
   documentType: 'bill' | 'receipt' | 'statement' | 'task' | 'note' | 'other';
+  vendor?: string | null;
+  currency?: string | null;
+  paymentStatus?: 'paid' | 'unpaid' | 'unknown';
+  referenceNumber?: string | null;
   suggestedTitle?: string | null;
   suggestedCategory?: string | null;
   suggestedAmount?: number | null;
   suggestedBillDate?: string | null;
   suggestedDueDate?: string | null;
+  lineItems?: Array<{ label: string; amount?: number | null }>;
+  actionItems?: Array<{
+    title: string;
+    kind: 'task' | 'reminder' | 'bill';
+    dueDate?: string | null;
+    priority?: 'low' | 'medium' | 'high';
+  }>;
   keyPoints: string[];
   source: 'ai' | 'local';
 }

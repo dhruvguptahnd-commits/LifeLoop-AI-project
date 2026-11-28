@@ -153,6 +153,43 @@ export function buildLocalHeuristicAnalysis(
   const suggestedTitle =
     lines.find((l) => l.length >= 3 && l.length <= 70 && !/^date:|^amount:/i.test(l)) || baseName || fileName;
 
+  const refMatch = extractedText.match(
+    /(?:invoice|receipt|order|ref|reference|account)[ \t]*(?:#|no\.?|number[ \t]*[:-]?|[:-])[ \t]*([A-Z0-9-]{3,24})/i,
+  );
+  const referenceNumber = refMatch ? refMatch[1] : null;
+  const paymentStatus: FileAnalysisResult['paymentStatus'] = /\b(paid|settled|completed)\b/i.test(extractedText)
+    ? 'paid'
+    : /\b(unpaid|amount due|balance due|overdue|pending)\b/i.test(extractedText)
+      ? 'unpaid'
+      : 'unknown';
+
+  const lineItems: Array<{ label: string; amount?: number | null }> = [];
+  for (const line of lines) {
+    if (lineItems.length >= 6) break;
+    const itemMatch = line.match(/^(.{3,50}?)\s+[$₹€£]\s*([\d,]+(?:\.\d{1,2})?)$/);
+    if (itemMatch) {
+      lineItems.push({ label: itemMatch[1].trim(), amount: Number(itemMatch[2].replace(/,/g, '')) });
+    }
+  }
+
+  const actionItems: NonNullable<FileAnalysisResult['actionItems']> = [];
+  if ((documentType === 'bill' || documentType === 'statement') && paymentStatus !== 'paid') {
+    actionItems.push({
+      title: `Pay ${suggestedTitle}`,
+      kind: 'bill',
+      dueDate: suggestedDueDate,
+      priority: 'high',
+    });
+  }
+  if (suggestedDueDate) {
+    actionItems.push({
+      title: `Review ${suggestedTitle} before ${suggestedDueDate}`,
+      kind: 'reminder',
+      dueDate: suggestedDueDate,
+      priority: 'medium',
+    });
+  }
+
   const keyPoints = lines.slice(0, 5);
   const summary = extractedText
     ? `Extracted ${extractedText.length} characters across ${lines.length} line(s) from ${fileName}.${
@@ -166,11 +203,17 @@ export function buildLocalHeuristicAnalysis(
     extractedText,
     summary,
     documentType,
+    vendor: suggestedTitle,
+    currency: extractedText.includes('₹') ? 'INR' : extractedText.includes('€') ? 'EUR' : extractedText.includes('£') ? 'GBP' : 'USD',
+    paymentStatus,
+    referenceNumber,
     suggestedTitle,
     suggestedCategory: inferBillCategory(`${fileName}\n${extractedText}`),
     suggestedAmount: suggestedAmount !== null && !Number.isNaN(suggestedAmount) ? suggestedAmount : null,
     suggestedBillDate,
     suggestedDueDate,
+    lineItems,
+    actionItems,
     keyPoints,
     source: 'local',
   };

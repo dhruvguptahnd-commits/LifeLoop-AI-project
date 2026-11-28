@@ -589,19 +589,19 @@ export function BillsPage() {
           value={null}
           onSelectFile={async (file) => {
             if (!user) return;
+            setAnalyzingReport(true);
             try {
-              await uploadAttachment(user.id, 'bill_report', file);
+              const [, analysis] = await Promise.all([
+                uploadAttachment(user.id, 'bill_report', file),
+                analyzeUploadedFile(file),
+              ]);
+              setReportAnalysis(analysis);
               await invalidateWorkspace();
-              pushToast({ kind: 'success', title: `Uploaded "${file.name}"` });
-              setAnalyzingReport(true);
-              try {
-                const analysis = await analyzeUploadedFile(file);
-                setReportAnalysis(analysis);
-              } finally {
-                setAnalyzingReport(false);
-              }
+              pushToast({ kind: 'success', title: `Uploaded & analyzed "${file.name}"` });
             } catch (err) {
               pushToast({ kind: 'error', title: 'Upload failed', description: (err as Error).message });
+            } finally {
+              setAnalyzingReport(false);
             }
           }}
           onRemoveFile={async () => {}}
@@ -862,21 +862,21 @@ export function BillsPage() {
                   onSelectFile={async (file) => {
                     if (!user) return;
                     setFormError(null);
+                    setAnalyzingBillFile(true);
                     try {
-                      const uploaded = await uploadAttachment(user.id, 'bill', file);
+                      const [uploaded, analysis] = await Promise.all([
+                        uploadAttachment(user.id, 'bill', file),
+                        analyzeUploadedFile(file),
+                      ]);
                       if (uploaded.attachment_path) {
                         setStagedBillAttachments((prev) => [...prev, uploaded.attachment_path!]);
                       }
                       setBillAttachment(uploaded);
-                      setAnalyzingBillFile(true);
-                      try {
-                        const analysis = await analyzeUploadedFile(file);
-                        setBillAnalysis(analysis);
-                      } finally {
-                        setAnalyzingBillFile(false);
-                      }
+                      setBillAnalysis(analysis);
                     } catch (err) {
                       setFormError((err as Error).message);
+                    } finally {
+                      setAnalyzingBillFile(false);
                     }
                   }}
                   onOpenFile={billAttachment ? () => openAttachment(billAttachment) : undefined}

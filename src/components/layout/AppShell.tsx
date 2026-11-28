@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Receipt,
@@ -20,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useTheme } from '@/contexts/ThemeContext';
+import { BACKDROP_THEMES, useTheme } from '@/contexts/ThemeContext';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import { computeDashboardMetrics } from '@/utils/calculations';
 import { formatDateTimeInTz } from '@/utils/dateUtils';
@@ -33,10 +34,12 @@ export function AppShell() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const { user, mode, signOut } = useAuth();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, backdropTheme, setBackdropTheme } = useTheme();
+  const activeBackdrop = BACKDROP_THEMES.find((t) => t.id === backdropTheme);
   const { data: workspace } = useWorkspace();
   const location = useLocation();
   const navigate = useNavigate();
@@ -44,6 +47,7 @@ export function AppShell() {
   useEffect(() => {
     setMobileDrawerOpen(false);
     setNotifOpen(false);
+    setThemeMenuOpen(false);
     setProfileMenuOpen(false);
   }, [location.pathname]);
 
@@ -104,8 +108,16 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen bg-ll-bg text-ll-navy relative flex">
-      {/* Subtle Ambient Electric Glows */}
+      {/* Custom Background Theme Artwork + Subtle Ambient Electric Glows */}
       <div aria-hidden="true" className="fixed inset-0 overflow-hidden pointer-events-none z-0">
+        {activeBackdrop?.image && (
+          <img
+            src={activeBackdrop.image}
+            alt=""
+            className="absolute inset-0 w-full h-full object-cover opacity-45 dark:opacity-35 transition-opacity duration-500"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-br from-ll-bg/65 via-ll-bg/45 to-ll-bg-2/70" />
         <div className="absolute -top-28 -right-16 w-96 h-96 rounded-full bg-ll-electric/15 blur-3xl animate-aurora" />
         <div className="absolute bottom-0 left-1/4 w-80 h-80 rounded-full bg-ll-primary/10 blur-3xl animate-aurora" />
       </div>
@@ -272,6 +284,54 @@ export function AppShell() {
                 Ctrl K
               </kbd>
             </button>
+
+            {/* Background Theme Picker */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setThemeMenuOpen((o) => !o)}
+                aria-label="Choose background theme"
+                title="Background theme"
+                className="flex w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-ll-surface-elevated border border-ll-border items-center justify-center text-ll-muted hover:text-ll-primary-accessible transition-colors"
+              >
+                <Palette className="w-4 h-4" />
+              </button>
+              <AnimatePresence>
+                {themeMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                    className="absolute right-0 mt-2 w-60 ll-glass-card-strong p-3 z-40 space-y-2"
+                  >
+                    <p className="font-display font-semibold text-xs text-ll-navy px-1">Background Theme</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {BACKDROP_THEMES.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setBackdropTheme(t.id);
+                            setThemeMenuOpen(false);
+                          }}
+                          className={cn(
+                            'p-1.5 rounded-xl border text-left transition-all',
+                            backdropTheme === t.id
+                              ? 'border-ll-electric ring-2 ring-ll-electric/30 bg-ll-bg-2'
+                              : 'border-ll-border hover:border-ll-electric/60',
+                          )}
+                        >
+                          <div className={cn('h-10 w-full rounded-lg overflow-hidden bg-gradient-to-br mb-1', t.previewClass)}>
+                            {t.image && <img src={t.image} alt={t.label} className="w-full h-full object-cover" />}
+                          </div>
+                          <p className="text-[11px] font-semibold text-ll-navy truncate">{t.label}</p>
+                        </button>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
 
             {/* Theme toggle (hidden on very small mobile; available in drawer & Settings) */}
             <button

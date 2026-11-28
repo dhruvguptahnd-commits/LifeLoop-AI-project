@@ -47,8 +47,19 @@ export function LandingPage() {
 
   return (
     <div className="min-h-screen bg-ll-bg text-ll-navy relative overflow-hidden">
-      {/* Electric Sky Aurora Blobs */}
+      {/* Electric Sky Aurora Artwork & Blobs */}
       <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+        <img
+          src="/themes/electric-aurora.jpg"
+          alt=""
+          className="hidden dark:hidden sm:block absolute inset-0 w-full h-full object-cover opacity-45"
+        />
+        <img
+          src="/themes/midnight-cosmos.jpg"
+          alt=""
+          className="hidden dark:block absolute inset-0 w-full h-full object-cover opacity-45"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-ll-bg/55 via-ll-bg/40 to-ll-bg/85" />
         <div className="absolute -top-32 -left-24 w-[30rem] h-[30rem] rounded-full bg-ll-electric/25 blur-3xl animate-aurora" />
         <div className="absolute top-1/4 -right-24 w-[28rem] h-[28rem] rounded-full bg-ll-primary/20 blur-3xl animate-aurora" />
         <div className="absolute -bottom-32 left-1/3 w-[26rem] h-[26rem] rounded-full bg-ll-accent/25 blur-3xl animate-aurora" />
