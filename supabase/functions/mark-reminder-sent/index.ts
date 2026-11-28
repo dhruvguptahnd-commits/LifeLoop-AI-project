@@ -40,8 +40,8 @@ Deno.serve(async (req) => {
     });
   }
 
-  const secret = Deno.env.get('MAKE_SHARED_SECRET');
-  const provided = req.headers.get('x-lifeloop-secret') ?? '';
+  const secret = Deno.env.get('MAKE_SHARED_SECRET')?.trim();
+  const provided = req.headers.get('x-lifeloop-secret')?.trim() ?? '';
   if (!secret || !constantTimeEqual(provided, secret)) {
     return new Response(JSON.stringify({ error: 'Forbidden' }), {
       status: 403,
@@ -49,7 +49,17 @@ Deno.serve(async (req) => {
     });
   }
 
-  const parsed = bodySchema.safeParse(await req.json());
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return new Response(JSON.stringify({ error: 'Invalid JSON payload' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
+  const parsed = bodySchema.safeParse(rawBody);
   if (!parsed.success) {
     return new Response(JSON.stringify({ error: 'Invalid payload' }), {
       status: 400,
@@ -57,7 +67,9 @@ Deno.serve(async (req) => {
     });
   }
 
-  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
   const { reminder_id, channel, status, error: deliveryError } = parsed.data;
 
   // Atomic UPDATE ... WHERE sent_at IS NULL RETURNING * via RPC
@@ -85,7 +97,7 @@ Deno.serve(async (req) => {
     reminder_id: claimed.id,
     channel,
     status,
-    message: status === 'sent' ? `Delivered reminder: ${claimed.title}` : `Failed reminder: ${claimed.title}`,
+    message: status === 'sent' ? `Delivered email reminder: ${claimed.title}` : `Failed email reminder: ${claimed.title}`,
     error: deliveryError ?? null,
   });
 

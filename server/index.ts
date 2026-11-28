@@ -434,11 +434,38 @@ app.post('/api/ai/chat', async (req, res) => {
 
 // Automation endpoints
 app.post('/api/automation/reminder-created', async (req, res) => {
-  const reminder = req.body?.reminder as Reminder | undefined;
+  const isTest = req.body?.test === true;
+  const userEmail = typeof req.body?.user_email === 'string' ? req.body.user_email : undefined;
+  const userName = typeof req.body?.user_name === 'string' ? req.body.user_name : undefined;
+  const timezone = typeof req.body?.timezone === 'string' ? req.body.timezone : undefined;
+  const reminder =
+    (req.body?.reminder as Reminder | undefined) ??
+    (isTest
+      ? {
+          id: `test_${crypto.randomUUID()}`,
+          user_id: 'demo_user',
+          title: 'LifeLoop AI Test Email Reminder',
+          description: 'Verification test triggered from Settings → Integrations.',
+          remind_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+          recurrence: 'none',
+          related_task_id: null,
+          related_bill_id: null,
+          status: 'upcoming',
+          sent_at: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }
+      : undefined);
+
   if (!reminder?.id || !reminder?.title) {
     return res.status(400).json({ error: 'Reminder payload required.' });
   }
-  const log = await dispatchReminderWebhook(reminder);
+  const log = await dispatchReminderWebhook(reminder, {
+    userEmail,
+    userName,
+    timezone,
+    isTest,
+  });
   res.json({ log });
 });
 

@@ -16,6 +16,7 @@ import { useWorkspace } from '@/hooks/useWorkspace';
 import {
   clearUserAccountData,
   exportWorkspaceJson,
+  sendTestMakeEmail,
   updateUserProfile,
 } from '@/services/dataService';
 import { settingsSchema } from '@/lib/validation';
@@ -71,6 +72,7 @@ export function SettingsPage() {
   const [emailMake, setEmailMake] = useState(false);
   const [dailyDigest, setDailyDigest] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
 
@@ -307,12 +309,58 @@ export function SettingsPage() {
             <StatusPill status={health?.gemini.status ?? 'not_configured'} />
           </div>
 
-          <div className="p-4 rounded-2xl bg-ll-bg-2/70 border border-ll-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <p className="font-semibold text-sm text-ll-navy">Make.com Email Automation</p>
-              <p className="text-xs text-ll-muted">{health?.make.detail ?? 'Checking...'}</p>
+          <div className="p-4 rounded-2xl bg-ll-bg-2/70 border border-ll-border space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <p className="font-semibold text-sm text-ll-navy">Make.com Email Automation</p>
+                <p className="text-xs text-ll-muted">{health?.make.detail ?? 'Checking...'}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={testingEmail}
+                  onClick={async () => {
+                    setTestingEmail(true);
+                    try {
+                      const res = await sendTestMakeEmail({
+                        userEmail: workspace?.profile?.email || user?.email,
+                        userName: workspace?.profile?.display_name || user?.displayName,
+                        timezone,
+                      });
+                      await invalidateWorkspace();
+                      pushToast({
+                        kind: res.log.status === 'sent' ? 'success' : 'info',
+                        title:
+                          res.log.status === 'sent'
+                            ? 'Test email triggered via Make.com'
+                            : 'Make.com webhook not configured',
+                        description: res.log.message,
+                      });
+                    } catch (err) {
+                      pushToast({
+                        kind: 'error',
+                        title: 'Test email failed',
+                        description: (err as Error).message,
+                      });
+                    } finally {
+                      setTestingEmail(false);
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-ll-border text-xs font-semibold text-ll-navy hover:border-ll-electric disabled:opacity-50"
+                >
+                  {testingEmail ? 'Sending...' : 'Send Test Email'}
+                </button>
+                <StatusPill status={health?.make.status ?? 'not_configured'} />
+              </div>
             </div>
-            <StatusPill status={health?.make.status ?? 'not_configured'} />
+            {health?.make.status !== 'connected' && (
+              <p className="text-[11px] text-ll-muted leading-relaxed">
+                Import <code className="font-mono">docs/make/instant-reminder-webhook.json</code> &amp;{' '}
+                <code className="font-mono">docs/make/scheduled-due-reminders.json</code> in Make.com, then add{' '}
+                <code className="font-mono">MAKE_WEBHOOK_URL</code> and <code className="font-mono">MAKE_SHARED_SECRET</code>{' '}
+                to Vercel &amp; Supabase secrets.
+              </p>
+            )}
           </div>
         </div>
 

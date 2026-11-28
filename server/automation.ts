@@ -7,23 +7,30 @@ export function signWebhookPayload(payload: string, secret: string): string {
   return crypto.createHmac('sha256', secret).update(payload).digest('hex');
 }
 
-export async function dispatchReminderWebhook(reminder: Reminder): Promise<NotificationLog> {
+export async function dispatchReminderWebhook(
+  reminder: Reminder,
+  options?: { userEmail?: string; userName?: string; timezone?: string; isTest?: boolean },
+): Promise<NotificationLog> {
   const webhookUrl = process.env.MAKE_WEBHOOK_URL?.trim();
   const secret = process.env.MAKE_SHARED_SECRET?.trim() ?? '';
   const nowIso = new Date().toISOString();
+  const store = await readDemoStore();
+  const resolvedEmail = options?.userEmail || store.profile.email || '';
+  const resolvedName = options?.userName || store.profile.display_name || 'LifeLoop Member';
+  const resolvedTz = options?.timezone || store.profile.timezone || 'UTC';
+  const logReminderId = options?.isTest ? null : reminder.id;
 
   if (!webhookUrl) {
     const logEntry: NotificationLog = {
       id: `log_${crypto.randomUUID()}`,
       user_id: reminder.user_id,
-      reminder_id: reminder.id,
+      reminder_id: logReminderId,
       channel: 'email',
       status: 'not_configured',
       message: `Make.com email automation not configured for "${reminder.title}". In-app reminder active.`,
       error: null,
       sent_at: nowIso,
     };
-    const store = await readDemoStore();
     store.notification_log.unshift(logEntry);
     await writeDemoStore(store);
     return logEntry;
@@ -32,10 +39,15 @@ export async function dispatchReminderWebhook(reminder: Reminder): Promise<Notif
   const body = JSON.stringify({
     event: 'reminder.created',
     reminder_id: reminder.id,
+    user_id: reminder.user_id,
+    user_email: resolvedEmail,
+    user_name: resolvedName,
+    timezone: resolvedTz,
     title: reminder.title,
-    description: reminder.description,
+    description: reminder.description ?? '',
     remind_at: reminder.remind_at,
     recurrence: reminder.recurrence,
+    is_test: Boolean(options?.isTest),
     sent_at: nowIso,
   });
 
@@ -58,7 +70,7 @@ export async function dispatchReminderWebhook(reminder: Reminder): Promise<Notif
     const logEntry: NotificationLog = {
       id: `log_${crypto.randomUUID()}`,
       user_id: reminder.user_id,
-      reminder_id: reminder.id,
+      reminder_id: logReminderId,
       channel: 'make_webhook',
       status: res.ok ? 'sent' : 'failed',
       message: res.ok
@@ -67,7 +79,6 @@ export async function dispatchReminderWebhook(reminder: Reminder): Promise<Notif
       error: res.ok ? null : `HTTP ${res.status}`,
       sent_at: nowIso,
     };
-    const store = await readDemoStore();
     store.notification_log.unshift(logEntry);
     await writeDemoStore(store);
     return logEntry;
@@ -75,14 +86,13 @@ export async function dispatchReminderWebhook(reminder: Reminder): Promise<Notif
     const logEntry: NotificationLog = {
       id: `log_${crypto.randomUUID()}`,
       user_id: reminder.user_id,
-      reminder_id: reminder.id,
+      reminder_id: logReminderId,
       channel: 'make_webhook',
       status: 'failed',
       message: `Make.com delivery failed for "${reminder.title}"`,
       error: err instanceof Error ? err.message : 'Network error',
       sent_at: nowIso,
     };
-    const store = await readDemoStore();
     store.notification_log.unshift(logEntry);
     await writeDemoStore(store);
     return logEntry;

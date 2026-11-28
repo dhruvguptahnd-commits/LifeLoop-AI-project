@@ -216,9 +216,13 @@ Deno.serve(async (req) => {
 
     const { data: profile } = await supabase
       .from('profiles')
-      .select('display_name, timezone, currency')
+      .select('display_name, timezone, currency, notification_prefs')
       .eq('id', userId)
       .maybeSingle();
+
+    const userEmail = authData.user.email ?? '';
+    const emailMakeEnabled =
+      (profile?.notification_prefs as { emailMake?: boolean } | null)?.emailMake !== false;
 
     const timezone = profile?.timezone ?? 'UTC';
     const nowIso = new Date().toISOString();
@@ -351,6 +355,54 @@ Deno.serve(async (req) => {
           if (error) {
             toolResult = { ok: false, error: error.message };
           } else {
+            const makeWebhookUrl = Deno.env.get('MAKE_WEBHOOK_URL')?.trim();
+            if (makeWebhookUrl && emailMakeEnabled) {
+              const eventBody = JSON.stringify({
+                event: 'reminder.created',
+                reminder_id: data.id,
+                user_id: userId,
+                user_email: userEmail,
+                user_name: profile?.display_name ?? 'LifeLoop Member',
+                timezone,
+                title: data.title,
+                description: data.description ?? '',
+                remind_at: data.remind_at,
+                recurrence: data.recurrence,
+                is_test: false,
+                sent_at: new Date().toISOString(),
+              });
+              const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+              const makeSecret = Deno.env.get('MAKE_SHARED_SECRET')?.trim();
+              if (makeSecret) {
+                const key = await crypto.subtle.importKey(
+                  'raw',
+                  new TextEncoder().encode(makeSecret),
+                  { name: 'HMAC', hash: 'SHA-256' },
+                  false,
+                  ['sign'],
+                );
+                const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(eventBody));
+                headers['X-LifeLoop-Signature'] = Array.from(new Uint8Array(sig))
+                  .map((b) => b.toString(16).padStart(2, '0'))
+                  .join('');
+              }
+              try {
+                const hookRes = await fetch(makeWebhookUrl, { method: 'POST', headers, body: eventBody });
+                await supabase.from('notification_log').insert({
+                  user_id: userId,
+                  reminder_id: data.id,
+                  channel: 'make_webhook',
+                  status: hookRes.ok ? 'sent' : 'failed',
+                  message: hookRes.ok
+                    ? `Email automation triggered via Make.com for "${data.title}"`
+                    : `Make.com returned HTTP ${hookRes.status} for "${data.title}"`,
+                  error: hookRes.ok ? null : `HTTP ${hookRes.status}`,
+                });
+              } catch {
+                // Non-blocking webhook error
+              }
+            }
+
             toolResult = { ok: true, reminder: data };
             actions.push({
               id: crypto.randomUUID(),

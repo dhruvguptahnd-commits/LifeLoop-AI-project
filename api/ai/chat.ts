@@ -114,6 +114,7 @@ interface SupabaseUserContext {
   apiKey: string;
   authHeader: string;
   userId: string;
+  userEmail: string;
 }
 
 async function resolveSupabaseContext(request: Request): Promise<SupabaseUserContext | null> {
@@ -139,7 +140,7 @@ async function resolveSupabaseContext(request: Request): Promise<SupabaseUserCon
   if (!userRes.ok) {
     throw Object.assign(new Error('Unauthorized: invalid or expired session.'), { status: 401 });
   }
-  const userJson = (await userRes.json()) as { id?: string };
+  const userJson = (await userRes.json()) as { id?: string; email?: string };
   if (!userJson.id) {
     throw Object.assign(new Error('Unauthorized: user identity unavailable.'), { status: 401 });
   }
@@ -149,6 +150,7 @@ async function resolveSupabaseContext(request: Request): Promise<SupabaseUserCon
     apiKey,
     authHeader,
     userId: userJson.id,
+    userEmail: userJson.email ?? '',
   };
 }
 
@@ -196,14 +198,22 @@ export async function POST(request: Request): Promise<Response> {
 
     let profileName = 'there';
     let tz = parsed.data.timezone || 'UTC';
+    let emailMakeEnabled = true;
     if (sbCtx) {
       try {
-        const profiles = await supabaseRest<Array<{ display_name?: string; timezone?: string }>>(
+        const profiles = await supabaseRest<
+          Array<{
+            display_name?: string;
+            timezone?: string;
+            notification_prefs?: { emailMake?: boolean };
+          }>
+        >(
           sbCtx,
-          `profiles?id=eq.${encodeURIComponent(sbCtx.userId)}&select=display_name,timezone`,
+          `profiles?id=eq.${encodeURIComponent(sbCtx.userId)}&select=display_name,timezone,notification_prefs`,
         );
         if (profiles[0]?.display_name) profileName = profiles[0].display_name;
         if (!parsed.data.timezone && profiles[0]?.timezone) tz = profiles[0].timezone;
+        if (profiles[0]?.notification_prefs?.emailMake === false) emailMakeEnabled = false;
       } catch {
         // Keep defaults if profile query fails
       }
@@ -361,13 +371,66 @@ export async function POST(request: Request): Promise<Response> {
         } else if (new Date(valid.data.remind_at).getTime() <= Date.now()) {
           toolResult = { ok: false, error: 'Reminder time must be strictly in the future.' };
         } else {
-          const created = await supabaseRest<Array<{ id: string; title: string }>>(sbCtx, 'reminders', {
+          const created = await supabaseRest<
+            Array<{
+              id: string;
+              title: string;
+              description?: string | null;
+              remind_at: string;
+              recurrence: string;
+            }>
+          >(sbCtx, 'reminders', {
             method: 'POST',
             headers: { Prefer: 'return=representation' },
             body: JSON.stringify({ ...valid.data, user_id: sbCtx.userId, status: 'upcoming' }),
           });
           const row = created[0];
           if (row) {
+            const makeUrl = process.env.MAKE_WEBHOOK_URL?.trim();
+            if (makeUrl && emailMakeEnabled) {
+              const eventBody = JSON.stringify({
+                event: 'reminder.created',
+                reminder_id: row.id,
+                user_id: sbCtx.userId,
+                user_email: sbCtx.userEmail,
+                user_name: profileName,
+                timezone: tz,
+                title: row.title,
+                description: row.description ?? '',
+                remind_at: row.remind_at,
+                recurrence: row.recurrence,
+                is_test: false,
+                sent_at: new Date().toISOString(),
+              });
+              const secret = process.env.MAKE_SHARED_SECRET?.trim() ?? '';
+              const hookHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+              if (secret) {
+                hookHeaders['X-LifeLoop-Signature'] = crypto
+                  .createHmac('sha256', secret)
+                  .update(eventBody)
+                  .digest('hex');
+              }
+              try {
+                const hookRes = await fetch(makeUrl, { method: 'POST', headers: hookHeaders, body: eventBody });
+                await supabaseRest(sbCtx, 'notification_log', {
+                  method: 'POST',
+                  headers: { Prefer: 'return=minimal' },
+                  body: JSON.stringify({
+                    user_id: sbCtx.userId,
+                    reminder_id: row.id,
+                    channel: 'make_webhook',
+                    status: hookRes.ok ? 'sent' : 'failed',
+                    message: hookRes.ok
+                      ? `Email automation triggered via Make.com for "${row.title}"`
+                      : `Make.com returned HTTP ${hookRes.status} for "${row.title}"`,
+                    error: hookRes.ok ? null : `HTTP ${hookRes.status}`,
+                  }),
+                }).catch(() => {});
+              } catch {
+                // Non-blocking webhook error
+              }
+            }
+
             toolResult = { ok: true, reminder: row };
             actions.push({
               id: crypto.randomUUID(),

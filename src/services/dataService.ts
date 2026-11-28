@@ -470,9 +470,21 @@ export async function createReminder(
     if (error) throw new Error(error.message);
     const reminder = data as Reminder;
     try {
+      const [{ data: sessionData }, { data: authData }] = await Promise.all([
+        supabase.auth.getSession(),
+        supabase.auth.getUser(),
+      ]);
+      const token = sessionData.session?.access_token;
+      const authUser = authData.user;
       const { log } = await apiJson<{ log: NotificationLog }>('/api/automation/reminder-created', {
         method: 'POST',
-        body: JSON.stringify({ reminder }),
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        body: JSON.stringify({
+          reminder,
+          user_email: authUser?.email,
+          user_name: (authUser?.user_metadata?.display_name as string | undefined) || undefined,
+          timezone: getLocalTimezone(),
+        }),
       });
       return { reminder, log };
     } catch {
@@ -536,6 +548,40 @@ export async function processDueReminders(): Promise<{ processed: number; notifi
   } catch {
     return { processed: 0, notifications: [] };
   }
+}
+
+export async function sendTestMakeEmail(params?: {
+  userEmail?: string;
+  userName?: string;
+  timezone?: string;
+}): Promise<{ dispatched: boolean; log: NotificationLog }> {
+  const headers: Record<string, string> = {};
+  let userEmail = params?.userEmail;
+  let userName = params?.userName;
+
+  if (isSupabaseConfigured && supabase) {
+    const [{ data: sessionData }, { data: authData }] = await Promise.all([
+      supabase.auth.getSession(),
+      supabase.auth.getUser(),
+    ]);
+    const token = sessionData.session?.access_token;
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (!userEmail && authData.user?.email) userEmail = authData.user.email;
+    if (!userName && authData.user?.user_metadata?.display_name) {
+      userName = String(authData.user.user_metadata.display_name);
+    }
+  }
+
+  return await apiJson<{ dispatched: boolean; log: NotificationLog }>('/api/automation/reminder-created', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      test: true,
+      user_email: userEmail,
+      user_name: userName,
+      timezone: params?.timezone || getLocalTimezone(),
+    }),
+  });
 }
 
 // --- Shopping List ---
