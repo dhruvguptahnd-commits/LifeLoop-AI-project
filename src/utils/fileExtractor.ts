@@ -30,6 +30,64 @@ function getExtension(fileName: string): string {
   return parts.length > 1 ? parts[parts.length - 1] : '';
 }
 
+const MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  txt: 'text/plain',
+  csv: 'text/csv',
+  json: 'application/json',
+  md: 'text/markdown',
+};
+
+export function inferMimeType(fileName: string, providedMime?: string | null): string {
+  if (providedMime && providedMime !== 'application/octet-stream') return providedMime;
+  const ext = getExtension(fileName);
+  return MIME_BY_EXT[ext] || providedMime || 'application/octet-stream';
+}
+
+/**
+ * Resizes/compresses an image on a canvas so Vision OCR uploads stay well under Vercel's 4.5 MB limit.
+ */
+export async function compressImageForAnalysis(file: File): Promise<{ base64: string; mimeType: string }> {
+  const mime = inferMimeType(file.name, file.type);
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode image.'));
+      el.src = objectUrl;
+    });
+
+    const maxDim = 1600;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas unavailable.');
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const outMime = mime === 'image/png' && file.size < 900_000 ? 'image/png' : 'image/jpeg';
+    const dataUrl = canvas.toDataURL(outMime, 0.86);
+    const commaIdx = dataUrl.indexOf(',');
+    return {
+      base64: commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl,
+      mimeType: outMime,
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 function cleanText(raw: string): string {
   return raw
     .replace(/\r\n/g, '\n')

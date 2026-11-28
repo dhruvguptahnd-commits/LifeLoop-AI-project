@@ -1,7 +1,12 @@
 import { createId } from '@/lib/utils';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { getLocalTimezone } from '@/utils/dateUtils';
-import { buildLocalHeuristicAnalysis, extractTextFromFile } from '@/utils/fileExtractor';
+import {
+  buildLocalHeuristicAnalysis,
+  compressImageForAnalysis,
+  extractTextFromFile,
+  inferMimeType,
+} from '@/utils/fileExtractor';
 import type {
   AIProposedAction,
   AppMode,
@@ -1070,29 +1075,14 @@ export async function uploadAttachment(
   };
 }
 
-export async function openAttachment(meta: AttachmentMeta, forceDownload = false): Promise<void> {
-  const triggerBlobOpen = (blob: Blob, fileName: string, mime: string) => {
-    const objectUrl = URL.createObjectURL(blob);
-    const inlinePreview =
-      !forceDownload && (mime.startsWith('image/') || mime === 'application/pdf' || mime.startsWith('text/'));
-    if (inlinePreview) {
-      window.open(objectUrl, '_blank', 'noopener,noreferrer');
-    } else {
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = fileName || 'attachment';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    }
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-  };
+async function fetchAttachmentBlob(meta: AttachmentMeta): Promise<{ blob: Blob; fileName: string; mimeType: string }> {
+  const fileName = meta.attachment_name || 'attachment';
+  const fallbackMime = inferMimeType(fileName, meta.attachment_mime);
 
   if (meta.attachment_url?.startsWith('data:')) {
     const [header, b64] = meta.attachment_url.split(',');
-    const mime = header?.match(/data:([^;]+)/)?.[1] || meta.attachment_mime || 'application/octet-stream';
-    triggerBlobOpen(base64ToBlob(b64 ?? '', mime), meta.attachment_name || 'attachment', mime);
-    return;
+    const mime = inferMimeType(fileName, header?.match(/data:([^;]+)/)?.[1] || fallbackMime);
+    return { blob: base64ToBlob(b64 ?? '', mime), fileName, mimeType: mime };
   }
 
   if (meta.attachment_path?.startsWith('demo://')) {
@@ -1101,9 +1091,8 @@ export async function openAttachment(meta: AttachmentMeta, forceDownload = false
     const found = (local.file_attachments ?? []).find((f) => f.id === id);
     if (!found?.data_url) throw new Error('File content is no longer in local browser storage.');
     const [header, b64] = found.data_url.split(',');
-    const mime = header?.match(/data:([^;]+)/)?.[1] || found.mime_type;
-    triggerBlobOpen(base64ToBlob(b64 ?? '', mime), found.file_name, mime);
-    return;
+    const mime = inferMimeType(found.file_name, header?.match(/data:([^;]+)/)?.[1] || found.mime_type);
+    return { blob: base64ToBlob(b64 ?? '', mime), fileName: found.file_name, mimeType: mime };
   }
 
   if (meta.attachment_path?.startsWith('db://') && isSupabaseConfigured && supabase) {
@@ -1115,11 +1104,47 @@ export async function openAttachment(meta: AttachmentMeta, forceDownload = false
       .single();
     if (error || !data) throw new Error(error?.message || 'File not found.');
     const row = data as { file_name: string; mime_type: string; data_base64: string };
-    triggerBlobOpen(base64ToBlob(row.data_base64, row.mime_type), row.file_name, row.mime_type);
-    return;
+    const mime = inferMimeType(row.file_name, row.mime_type);
+    return { blob: base64ToBlob(row.data_base64, mime), fileName: row.file_name, mimeType: mime };
   }
 
   throw new Error('No downloadable file attached.');
+}
+
+export async function resolveAttachmentPreview(meta: AttachmentMeta): Promise<{
+  url: string;
+  fileName: string;
+  mimeType: string;
+  textContent?: string;
+}> {
+  const { blob, fileName, mimeType } = await fetchAttachmentBlob(meta);
+  const url = URL.createObjectURL(blob);
+  let textContent: string | undefined;
+  if (mimeType.startsWith('text/') || mimeType === 'application/json') {
+    textContent = await blob.text().catch(() => undefined);
+  }
+  return { url, fileName, mimeType, textContent };
+}
+
+export async function openAttachment(meta: AttachmentMeta, forceDownload = false): Promise<void> {
+  const { blob, fileName, mimeType } = await fetchAttachmentBlob(meta);
+  const objectUrl = URL.createObjectURL(blob);
+  const inlinePreview =
+    !forceDownload && (mimeType.startsWith('image/') || mimeType === 'application/pdf' || mimeType.startsWith('text/'));
+  if (inlinePreview) {
+    const opened = window.open(objectUrl, '_blank', 'noopener,noreferrer');
+    if (opened) {
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+      return;
+    }
+  }
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = fileName || 'attachment';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 }
 
 export async function deleteAttachmentRecord(attachmentPath?: string | null): Promise<void> {
@@ -1168,7 +1193,7 @@ async function runFileAnalysisRequest(
 }
 
 export async function analyzeUploadedFile(file: File): Promise<FileAnalysisResult> {
-  const mimeType = file.type || 'application/octet-stream';
+  const mimeType = inferMimeType(file.name, file.type);
   let extractedText = '';
   try {
     extractedText = await extractTextFromFile(file);
@@ -1177,16 +1202,25 @@ export async function analyzeUploadedFile(file: File): Promise<FileAnalysisResul
   }
 
   let imageBase64: string | undefined;
-  if (mimeType.startsWith('image/') && file.size <= 3.5 * 1024 * 1024) {
+  let effectiveMime = mimeType;
+  if (mimeType.startsWith('image/')) {
     try {
-      const { base64 } = await readFileAsBase64(file);
-      imageBase64 = base64;
+      const compressed = await compressImageForAnalysis(file);
+      imageBase64 = compressed.base64;
+      effectiveMime = compressed.mimeType;
     } catch {
-      imageBase64 = undefined;
+      if (file.size <= 3 * 1024 * 1024) {
+        try {
+          const { base64 } = await readFileAsBase64(file);
+          imageBase64 = base64;
+        } catch {
+          imageBase64 = undefined;
+        }
+      }
     }
   }
 
-  return runFileAnalysisRequest(file.name, mimeType, extractedText, imageBase64);
+  return runFileAnalysisRequest(file.name, effectiveMime, extractedText, imageBase64);
 }
 
 export async function analyzeExistingAttachment(meta: AttachmentMeta): Promise<FileAnalysisResult> {

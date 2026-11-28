@@ -38,6 +38,7 @@ import {
   deleteReminder,
   deleteTask,
   openAttachment,
+  resolveAttachmentPreview,
   updateTask,
   uploadAttachment,
 } from '@/services/dataService';
@@ -58,6 +59,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FileAttachmentField } from '@/components/ui/FileAttachmentField';
 import { FileAnalysisPanel } from '@/components/ui/FileAnalysisPanel';
+import { AttachmentPreviewModal, type PreviewAttachmentState } from '@/components/ui/AttachmentPreviewModal';
 
 const PRIORITY_WEIGHT: Record<TaskPriority, number> = { high: 3, medium: 2, low: 1 };
 
@@ -113,6 +115,26 @@ export function TasksPage() {
   const [deleteTarget, setDeleteTarget] = useState<{ kind: 'task' | 'reminder'; id: string; title: string } | null>(
     null,
   );
+  const [previewState, setPreviewState] = useState<{
+    preview: PreviewAttachmentState;
+    meta: AttachmentMeta;
+  } | null>(null);
+
+  const handleOpenPreview = async (meta: AttachmentMeta) => {
+    try {
+      const preview = await resolveAttachmentPreview(meta);
+      setPreviewState({ preview, meta });
+    } catch (err) {
+      pushToast({ kind: 'error', title: 'Could not open file', description: (err as Error).message });
+    }
+  };
+
+  const handleClosePreview = () => {
+    if (previewState?.preview.url) {
+      URL.revokeObjectURL(previewState.preview.url);
+    }
+    setPreviewState(null);
+  };
 
   useEffect(() => {
     const newParam = searchParams.get('new');
@@ -931,13 +953,15 @@ export function TasksPage() {
                       }
                       setTaskAttachment(uploaded);
                       setTaskAnalysis(analysis);
+                      if (!taskTitle.trim() && analysis.suggestedTitle) setTaskTitle(analysis.suggestedTitle);
+                      if (!taskDesc.trim() && analysis.summary) setTaskDesc(analysis.summary);
                     } catch (err) {
                       setTaskError((err as Error).message);
                     } finally {
                       setAnalyzingTaskFile(false);
                     }
                   }}
-                  onOpenFile={taskAttachment ? () => openAttachment(taskAttachment) : undefined}
+                  onOpenFile={taskAttachment ? () => handleOpenPreview(taskAttachment) : undefined}
                   onRemoveFile={async () => {
                     setTaskAttachment(null);
                     setTaskAnalysis(null);
@@ -1095,13 +1119,15 @@ export function TasksPage() {
                       }
                       setRemAttachment(uploaded);
                       setRemAnalysis(analysis);
+                      if (!remTitle.trim() && analysis.suggestedTitle) setRemTitle(analysis.suggestedTitle);
+                      if (!remDesc.trim() && analysis.summary) setRemDesc(analysis.summary);
                     } catch (err) {
                       setRemError((err as Error).message);
                     } finally {
                       setAnalyzingRemFile(false);
                     }
                   }}
-                  onOpenFile={remAttachment ? () => openAttachment(remAttachment) : undefined}
+                  onOpenFile={remAttachment ? () => handleOpenPreview(remAttachment) : undefined}
                   onRemoveFile={async () => {
                     setRemAttachment(null);
                     setRemAnalysis(null);
@@ -1150,6 +1176,16 @@ export function TasksPage() {
         destructive
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <AttachmentPreviewModal
+        preview={previewState?.preview ?? null}
+        onClose={handleClosePreview}
+        onDownload={() => {
+          if (previewState?.meta) {
+            void openAttachment(previewState.meta, true);
+          }
+        }}
       />
     </div>
   );

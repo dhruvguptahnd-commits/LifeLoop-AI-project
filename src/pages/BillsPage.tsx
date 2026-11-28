@@ -26,6 +26,7 @@ import {
   deleteAttachmentRecord,
   deleteBill,
   openAttachment,
+  resolveAttachmentPreview,
   updateBill,
   uploadAttachment,
 } from '@/services/dataService';
@@ -42,6 +43,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FileAttachmentField, formatFileSize } from '@/components/ui/FileAttachmentField';
 import { FileAnalysisPanel } from '@/components/ui/FileAnalysisPanel';
+import { AttachmentPreviewModal, type PreviewAttachmentState } from '@/components/ui/AttachmentPreviewModal';
 
 const CHART_COLORS = ['#005CAD', '#378BEE', '#55C8FF', '#8BDFFF', '#465F85', '#169C6F'];
 const BILL_CATEGORIES = [
@@ -89,6 +91,26 @@ export function BillsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Bill | null>(null);
+  const [previewState, setPreviewState] = useState<{
+    preview: PreviewAttachmentState;
+    meta: AttachmentMeta;
+  } | null>(null);
+
+  const handleOpenPreview = async (meta: AttachmentMeta) => {
+    try {
+      const preview = await resolveAttachmentPreview(meta);
+      setPreviewState({ preview, meta });
+    } catch (err) {
+      pushToast({ kind: 'error', title: 'Could not open file', description: (err as Error).message });
+    }
+  };
+
+  const handleClosePreview = () => {
+    if (previewState?.preview.url) {
+      URL.revokeObjectURL(previewState.preview.url);
+    }
+    setPreviewState(null);
+  };
 
   useEffect(() => {
     if (searchParams.get('new') === 'bill') {
@@ -668,18 +690,14 @@ export function BillsPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={async () => {
-                      try {
-                        await openAttachment({
-                          attachment_path: fileRec.data_url ? `demo://${fileRec.id}` : `db://${fileRec.id}`,
-                          attachment_name: fileRec.file_name,
-                          attachment_mime: fileRec.mime_type,
-                          attachment_url: fileRec.data_url,
-                        });
-                      } catch (err) {
-                        pushToast({ kind: 'error', title: 'Could not open file', description: (err as Error).message });
-                      }
-                    }}
+                    onClick={() =>
+                      void handleOpenPreview({
+                        attachment_path: fileRec.data_url ? `demo://${fileRec.id}` : `db://${fileRec.id}`,
+                        attachment_name: fileRec.file_name,
+                        attachment_mime: fileRec.mime_type,
+                        attachment_url: fileRec.data_url,
+                      })
+                    }
                     className="px-2.5 py-1 rounded-lg bg-ll-surface-elevated border border-ll-border text-[11px] font-semibold text-ll-primary-accessible hover:border-ll-electric"
                   >
                     View
@@ -873,13 +891,16 @@ export function BillsPage() {
                       }
                       setBillAttachment(uploaded);
                       setBillAnalysis(analysis);
+                      if (!editingBill || (!title.trim() && !amount.trim())) {
+                        applyAnalysisToBillForm(analysis);
+                      }
                     } catch (err) {
                       setFormError((err as Error).message);
                     } finally {
                       setAnalyzingBillFile(false);
                     }
                   }}
-                  onOpenFile={billAttachment ? () => openAttachment(billAttachment) : undefined}
+                  onOpenFile={billAttachment ? () => handleOpenPreview(billAttachment) : undefined}
                   onRemoveFile={async () => {
                     setBillAttachment(null);
                     setBillAnalysis(null);
@@ -935,6 +956,16 @@ export function BillsPage() {
         destructive
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <AttachmentPreviewModal
+        preview={previewState?.preview ?? null}
+        onClose={handleClosePreview}
+        onDownload={() => {
+          if (previewState?.meta) {
+            void openAttachment(previewState.meta, true);
+          }
+        }}
       />
     </div>
   );

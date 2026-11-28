@@ -63,18 +63,25 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const prompt = [
-      'You are LifeLoop AI deep document analyzer. Extract structured details fast and accurately.',
+      'You are LifeLoop AI deep document & image analyzer. Extract ALL readable text and structured details accurately.',
       'Return ONLY valid JSON (no markdown fences) matching:',
-      '{"summary":"2-3 sentence executive summary","documentType":"bill|receipt|statement|task|note|other","vendor":"merchant/company or null","currency":"USD|INR|EUR|GBP or null","paymentStatus":"paid|unpaid|unknown","referenceNumber":"invoice/order/account # or null","suggestedTitle":"short clear title or null","suggestedCategory":"Housing|Utilities|Internet & Phone|Cloud & Subscriptions|Transport|Education|Other|Personal|Work","suggestedAmount":number_or_null,"suggestedBillDate":"YYYY-MM-DD or null","suggestedDueDate":"YYYY-MM-DD or null","lineItems":[{"label":"item/charge","amount":number_or_null}],"actionItems":[{"title":"concrete next step","kind":"task|reminder|bill","dueDate":"YYYY-MM-DD or null","priority":"low|medium|high"}],"keyPoints":["bullet 1","bullet 2"],"extractedText":"full OCR text if image, else omit"}',
+      '{"summary":"2-3 sentence executive summary","documentType":"bill|receipt|statement|task|note|other","vendor":"merchant/company or null","currency":"USD|INR|EUR|GBP or null","paymentStatus":"paid|unpaid|unknown","referenceNumber":"invoice/order/account # or null","suggestedTitle":"short clear title or null","suggestedCategory":"Housing|Utilities|Internet & Phone|Cloud & Subscriptions|Transport|Education|Other|Personal|Work","suggestedAmount":number_or_null,"suggestedBillDate":"YYYY-MM-DD or null","suggestedDueDate":"YYYY-MM-DD or null","lineItems":[{"label":"item/charge","amount":number_or_null}],"actionItems":[{"title":"concrete next step","kind":"task|reminder|bill","dueDate":"YYYY-MM-DD or null","priority":"low|medium|high"}],"keyPoints":["bullet 1","bullet 2"],"extractedText":"full verbatim text transcribed from the image or document"}',
       `File: ${fileName} (${mimeType})`,
-      extractedText ? `Content:\n${extractedText.slice(0, 12_000)}` : 'No text layer; inspect attached image.',
+      extractedText
+        ? `Content:\n${extractedText.slice(0, 12_000)}`
+        : 'No text layer; perform full OCR on the attached image and transcribe all text into extractedText.',
     ].join('\n');
 
     const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-    if (imageBase64 && mimeType.startsWith('image/')) {
+    if (imageBase64 && (mimeType.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(fileName))) {
+      const effectiveMime = mimeType.startsWith('image/')
+        ? mimeType
+        : fileName.toLowerCase().endsWith('.png')
+          ? 'image/png'
+          : 'image/jpeg';
       parts.push({
         inlineData: {
-          mimeType,
+          mimeType: effectiveMime,
           data: imageBase64,
         },
       });
@@ -88,7 +95,7 @@ export async function POST(request: Request): Promise<Response> {
 
     for (const model of candidates) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 10_000);
+      const timeout = setTimeout(() => controller.abort(), imageBase64 ? 15_000 : 10_000);
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
