@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Eye, EyeOff, Lock, Mail, MailCheck, RefreshCw, Sparkles, User } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { CheckCircle2, Eye, EyeOff, Lock, Mail, MailCheck, RefreshCw, ShieldCheck, Sparkles, User, Zap } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { registerSchema } from '@/lib/validation';
@@ -81,35 +82,71 @@ export function RegisterPage() {
 
   return (
     <div className="min-h-screen bg-ll-bg flex items-center justify-center p-4 sm:p-6 relative overflow-hidden">
-      <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute -top-24 -left-20 w-96 h-96 rounded-full bg-ll-primary/20 blur-3xl animate-aurora" />
-        <div className="absolute -bottom-24 -right-16 w-96 h-96 rounded-full bg-ll-electric/25 blur-3xl animate-aurora" />
+      <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+        <img
+          src="/themes/electric-aurora.jpg"
+          alt=""
+          className="block dark:hidden absolute inset-0 w-full h-full object-cover opacity-60"
+        />
+        <img
+          src="/themes/midnight-cosmos.jpg"
+          alt=""
+          className="hidden dark:block absolute inset-0 w-full h-full object-cover opacity-55"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-ll-bg/55 via-ll-bg/35 to-ll-bg-2/75" />
+        <div className="absolute -top-24 -left-20 w-96 h-96 rounded-full bg-ll-primary/25 blur-3xl animate-aurora" />
+        <div className="absolute -bottom-24 -right-16 w-96 h-96 rounded-full bg-ll-electric/30 blur-3xl animate-aurora" />
       </div>
 
-      <main className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-ll-xl overflow-hidden ll-glass-card-strong border border-ll-electric/45">
-        <section className="lg:col-span-5 bg-electric-gradient text-white p-7 sm:p-10 flex flex-col justify-between gap-8">
-          <Link to="/" className="flex items-center gap-2.5">
-            <LogoMark className="w-10 h-10 ring-2 ring-white/40 rounded-2xl" />
-            <span className="font-display font-bold text-lg">LifeLoop AI</span>
-          </Link>
+      <motion.main
+        initial={{ opacity: 0, y: 18, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.45, ease: 'easeOut' }}
+        className="relative z-10 w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
+      >
+        <section className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden">
+          <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-gradient" />
+
+          <div className="flex items-center justify-between gap-3">
+            <Link to="/" className="flex items-center gap-2.5">
+              <LogoMark className="w-10 h-10 ring-2 ring-ll-electric/35 rounded-2xl" />
+              <span className="font-display font-bold text-lg text-ll-navy">LifeLoop AI</span>
+            </Link>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-ll-bg-2 border border-ll-electric/40 text-[11px] font-semibold text-ll-primary-accessible">
+              <Zap className="w-3 h-3" />
+              Instant Setup
+            </span>
+          </div>
 
           <div className="space-y-3">
-            <h1 className="font-display font-extrabold text-3xl leading-tight">
-              Start organizing your life in seconds.
+            <h1 className="font-display font-extrabold text-3xl sm:text-4xl leading-tight text-ll-navy">
+              Start organizing your life{' '}
+              <span className="bg-electric-gradient bg-clip-text text-transparent">in seconds.</span>
             </h1>
-            <p className="text-sm text-white/90 leading-relaxed">
-              Create your personal workspace for tasks, reminders, groceries, monthly bills, and AI-assisted daily
+            <p className="text-sm text-ll-muted leading-relaxed max-w-md">
+              Create your personal workspace for tasks, smart reminders, groceries, monthly bills, and AI-assisted
               planning.
             </p>
           </div>
 
-          <p className="text-xs text-white/80 pt-5 border-t border-white/25">
-            Your preferences, timezone, and currency sync automatically across every module.
+          <div className="space-y-2.5 p-4 rounded-2xl bg-ll-bg-2/85 border border-ll-border text-xs font-medium text-ll-navy">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-ll-success shrink-0" />
+              <span>Voice-powered AI Copilot in English &amp; Hinglish</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-ll-primary-accessible shrink-0" />
+              <span>Auto-extract bills &amp; receipts from PDF, DOCX, and PNG</span>
+            </div>
+          </div>
+
+          <p className="text-xs text-ll-muted pt-4 border-t border-ll-border">
+            Your preferences, timezone, currency, and custom theme sync seamlessly.
           </p>
         </section>
 
-        <section className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-center gap-6">
-          <div className="h-px w-full bg-electric-line opacity-60" />
+        <section className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-10 flex flex-col justify-center gap-6 border border-ll-electric/45 relative overflow-hidden">
+          <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-line" />
 
           <div className="inline-grid grid-cols-2 p-1 rounded-xl bg-ll-bg-2 border border-ll-border w-full max-w-xs">
             <Link
@@ -238,7 +275,7 @@ export function RegisterPage() {
             </form>
           )}
         </section>
-      </main>
+      </motion.main>
     </div>
   );
 }

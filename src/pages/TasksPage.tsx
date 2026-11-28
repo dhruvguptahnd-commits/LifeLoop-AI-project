@@ -452,13 +452,20 @@ export function TasksPage() {
               aria-selected={filter === tab.id}
               onClick={() => setFilter(tab.id)}
               className={cn(
-                'px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all',
+                'relative px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors',
                 filter === tab.id
-                  ? 'll-btn-primary text-white'
+                  ? 'text-white'
                   : 'bg-ll-surface-elevated border border-ll-border text-ll-muted hover:text-ll-navy',
               )}
             >
-              {tab.label}
+              {filter === tab.id && (
+                <motion.span
+                  layoutId="tasks-filter-pill"
+                  transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                  className="absolute inset-0 rounded-full ll-btn-primary -z-0"
+                />
+              )}
+              <span className="relative z-10">{tab.label}</span>
             </button>
           ))}
         </div>

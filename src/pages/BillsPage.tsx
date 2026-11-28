@@ -44,6 +44,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FileAttachmentField, formatFileSize } from '@/components/ui/FileAttachmentField';
 import { FileAnalysisPanel } from '@/components/ui/FileAnalysisPanel';
 import { AttachmentPreviewModal, type PreviewAttachmentState } from '@/components/ui/AttachmentPreviewModal';
+import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
 
 const CHART_COLORS = ['#005CAD', '#378BEE', '#55C8FF', '#8BDFFF', '#465F85', '#169C6F'];
 const BILL_CATEGORIES = [
@@ -374,7 +375,7 @@ export function BillsPage() {
         <article className="ll-glass-card p-5">
           <p className="text-xs font-medium text-ll-muted">Total Tracked Expenses</p>
           <p className="font-display font-bold text-2xl text-ll-navy tabular-nums mt-1">
-            {formatCurrency(metrics.totalBillsAmount, currency)}
+            <AnimatedCounter value={metrics.totalBillsAmount} formatter={(n) => formatCurrency(n, currency)} />
           </p>
           <p className="font-mono text-xs text-ll-muted mt-1 tabular-nums">{bills.length} bills recorded</p>
         </article>

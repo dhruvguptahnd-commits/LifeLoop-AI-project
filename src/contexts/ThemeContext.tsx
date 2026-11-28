@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
 type Theme = 'light' | 'dark';
-export type BackdropTheme = 'aurora' | 'cosmos' | 'horizon' | 'minimal';
+export type BackdropTheme = 'aurora' | 'cosmos' | 'cyber' | 'horizon' | 'minimal';
 
 interface ThemeContextValue {
   theme: Theme;
@@ -34,6 +34,12 @@ export const BACKDROP_THEMES: Array<{
     previewClass: 'from-slate-900 via-blue-900 to-cyan-500',
   },
   {
+    id: 'cyber',
+    label: 'Cyber Prism',
+    image: '/themes/cyber-prism.jpg',
+    previewClass: 'from-indigo-950 via-violet-800 to-cyan-400',
+  },
+  {
     id: 'horizon',
     label: 'Solar Horizon',
     image: '/themes/solar-horizon.jpg',
@@ -60,7 +66,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [backdropTheme, setBackdropThemeState] = useState<BackdropTheme>(() => {
     try {
       const saved = localStorage.getItem(BACKDROP_STORAGE_KEY);
-      if (saved === 'aurora' || saved === 'cosmos' || saved === 'horizon' || saved === 'minimal') {
+      if (
+        saved === 'aurora' ||
+        saved === 'cosmos' ||
+        saved === 'cyber' ||
+        saved === 'horizon' ||
+        saved === 'minimal'
+      ) {
         return saved;
       }
     } catch {

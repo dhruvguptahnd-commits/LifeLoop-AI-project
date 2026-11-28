@@ -294,6 +294,23 @@ export function AssistantPage() {
                   ? `Connected · ${health.gemini.model}`
                   : 'Server Proxy'}
               </span>
+              {(listening || speakingMsgId !== null) && (
+                <span className="inline-flex items-end gap-0.5 h-4 px-2 py-0.5 rounded-full bg-ll-bg-2 border border-ll-electric/50">
+                  {[0, 1, 2, 3, 4].map((bar) => (
+                    <motion.span
+                      key={bar}
+                      animate={{ height: ['25%', '100%', '35%'] }}
+                      transition={{
+                        duration: 0.65,
+                        repeat: Infinity,
+                        delay: bar * 0.1,
+                        ease: 'easeInOut',
+                      }}
+                      className="w-0.5 rounded-full bg-electric-gradient"
+                    />
+                  ))}
+                </span>
+              )}
             </div>
             <p className="text-xs text-ll-muted mt-1">
               Timezone: <span className="font-mono">{timezone}</span> · Voice &amp; text actions with Undo

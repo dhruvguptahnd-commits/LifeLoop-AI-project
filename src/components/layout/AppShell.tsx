@@ -118,6 +118,7 @@ export function AppShell() {
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-br from-ll-bg/65 via-ll-bg/45 to-ll-bg-2/70" />
+        <div className="absolute inset-0 ll-mesh-grid" />
         <div className="absolute -top-28 -right-16 w-96 h-96 rounded-full bg-ll-electric/15 blur-3xl animate-aurora" />
         <div className="absolute bottom-0 left-1/4 w-80 h-80 rounded-full bg-ll-primary/10 blur-3xl animate-aurora" />
       </div>
@@ -161,17 +162,22 @@ export function AppShell() {
                   title={collapsed ? item.label : undefined}
                   className={({ isActive }) =>
                     cn(
-                      'flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all',
-                      isActive
-                        ? 'll-btn-primary text-white shadow-ll-glow'
-                        : 'text-ll-muted hover:text-ll-navy hover:bg-ll-bg-2',
+                      'relative flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors',
+                      isActive ? 'text-white' : 'text-ll-muted hover:text-ll-navy hover:bg-ll-bg-2/80',
                       collapsed && 'justify-center px-2',
                     )
                   }
                 >
                   {({ isActive }) => (
                     <>
-                      <span className="flex items-center gap-3 min-w-0">
+                      {isActive && (
+                        <motion.span
+                          layoutId="sidebar-active-pill"
+                          transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+                          className="absolute inset-0 rounded-xl ll-btn-primary shadow-ll-glow -z-0"
+                        />
+                      )}
+                      <span className="relative z-10 flex items-center gap-3 min-w-0">
                         <Icon
                           className={cn(
                             'w-5 h-5 shrink-0',
@@ -184,7 +190,7 @@ export function AppShell() {
                       {!collapsed && typeof item.badge === 'number' && item.badge > 0 && (
                         <span
                           className={cn(
-                            'min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums',
+                            'relative z-10 min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center tabular-nums',
                             isActive
                               ? 'bg-white/25 text-white'
                               : item.badgeTone === 'warning'
@@ -198,7 +204,7 @@ export function AppShell() {
                       {!collapsed && item.dot && (
                         <span
                           className={cn(
-                            'w-2 h-2 rounded-full shrink-0',
+                            'relative z-10 w-2 h-2 rounded-full shrink-0',
                             isActive ? 'bg-white' : 'bg-ll-electric ring-4 ring-ll-electric/25',
                           )}
                         />

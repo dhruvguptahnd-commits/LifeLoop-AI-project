@@ -159,6 +159,28 @@ export function ShoppingPage() {
         </button>
       </form>
 
+      {/* Cart Completion Progress Bar */}
+      {(pending.length > 0 || purchased.length > 0) && (
+        <div className="ll-glass-card p-3.5 space-y-1.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold text-ll-navy">Shopping Progress</span>
+            <span className="font-mono text-ll-primary-accessible tabular-nums">
+              {purchased.length} / {pending.length + purchased.length} items checked
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-ll-bg-2 overflow-hidden border border-ll-border">
+            <motion.div
+              className="h-full rounded-full bg-electric-gradient"
+              initial={{ width: 0 }}
+              animate={{
+                width: `${Math.round((purchased.length / Math.max(1, pending.length + purchased.length)) * 100)}%`,
+              }}
+              transition={{ duration: 0.5, ease: 'easeOut' }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Search */}
       <div className="relative max-w-sm">
         <Search className="w-4 h-4 text-ll-muted absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
@@ -213,25 +235,27 @@ export function ShoppingPage() {
                   </button>
 
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <button
+                    <motion.button
+                      whileTap={{ scale: 0.88 }}
                       type="button"
                       onClick={() => handleStepQty(item.id, item.quantity - 1)}
                       aria-label={`Decrease quantity of ${item.name}`}
                       className="w-8 h-8 rounded-lg bg-ll-surface-elevated border border-ll-border flex items-center justify-center hover:border-ll-electric"
                     >
                       <Minus className="w-3.5 h-3.5" />
-                    </button>
+                    </motion.button>
                     <span className="w-8 text-center font-mono text-sm font-semibold tabular-nums">
                       {item.quantity}
                     </span>
-                    <button
+                    <motion.button
+                      whileTap={{ scale: 0.88 }}
                       type="button"
                       onClick={() => handleStepQty(item.id, item.quantity + 1)}
                       aria-label={`Increase quantity of ${item.name}`}
                       className="w-8 h-8 rounded-lg bg-ll-surface-elevated border border-ll-border flex items-center justify-center hover:border-ll-electric"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                    </button>
+                    </motion.button>
                     <button
                       type="button"
                       onClick={() => handleDelete(item.id, item.name)}

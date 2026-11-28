@@ -21,6 +21,7 @@ import { cn, formatCurrency } from '@/lib/utils';
 import { PriorityBadge } from '@/components/ui/PriorityBadge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SkeletonCard } from '@/components/ui/SkeletonCard';
+import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -191,7 +192,7 @@ export function DashboardPage() {
                 </defs>
               </svg>
               <span className="absolute font-mono font-semibold text-xs text-ll-navy tabular-nums">
-                {metrics.completionRate}%
+                <AnimatedCounter value={metrics.completionRate} formatter={(n) => `${Math.round(n)}%`} />
               </span>
             </div>
             <div>

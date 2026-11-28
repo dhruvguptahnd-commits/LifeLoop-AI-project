@@ -10,7 +10,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
-import { useTheme } from '@/contexts/ThemeContext';
+import { useTheme, BACKDROP_THEMES } from '@/contexts/ThemeContext';
+import { cn } from '@/lib/utils';
 import { useToast } from '@/contexts/ToastContext';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import {
@@ -61,7 +62,7 @@ function StatusPill({ status }: { status: 'connected' | 'not_configured' | 'erro
 
 export function SettingsPage() {
   const { user, mode } = useAuth();
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, backdropTheme, setBackdropTheme } = useTheme();
   const { data: workspace, health, healthLoading, refetchHealth, invalidateWorkspace } = useWorkspace();
   const { pushToast } = useToast();
 
@@ -241,6 +242,30 @@ export function SettingsPage() {
                 Deep Navy
               </button>
             </div>
+          </div>
+        </div>
+
+        <div className="pt-2 space-y-2">
+          <span className="block text-xs font-semibold text-ll-navy">Wallpaper &amp; Ambient Background Theme</span>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            {BACKDROP_THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setBackdropTheme(t.id)}
+                className={cn(
+                  'p-2 rounded-2xl border text-left transition-all',
+                  backdropTheme === t.id
+                    ? 'border-ll-electric ring-2 ring-ll-electric/35 bg-ll-bg-2'
+                    : 'border-ll-border bg-ll-surface-elevated hover:border-ll-electric/60',
+                )}
+              >
+                <div className={cn('h-12 w-full rounded-xl overflow-hidden bg-gradient-to-br mb-1.5', t.previewClass)}>
+                  {t.image && <img src={t.image} alt={t.label} className="w-full h-full object-cover" />}
+                </div>
+                <p className="text-[11px] font-semibold text-ll-navy truncate">{t.label}</p>
+              </button>
+            ))}
           </div>
         </div>
 
