@@ -77,6 +77,8 @@ export function TasksPage() {
   const [taskCategory, setTaskCategory] = useState('Personal');
   const [taskDue, setTaskDue] = useState('');
   const [taskAttachment, setTaskAttachment] = useState<AttachmentMeta | null>(null);
+  const [originalTaskAttachmentPath, setOriginalTaskAttachmentPath] = useState<string | null>(null);
+  const [stagedTaskAttachments, setStagedTaskAttachments] = useState<string[]>([]);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [savingTask, setSavingTask] = useState(false);
 
@@ -89,6 +91,7 @@ export function TasksPage() {
   const [remTaskId, setRemTaskId] = useState('');
   const [remBillId, setRemBillId] = useState('');
   const [remAttachment, setRemAttachment] = useState<AttachmentMeta | null>(null);
+  const [stagedRemAttachments, setStagedRemAttachments] = useState<string[]>([]);
   const [remError, setRemError] = useState<string | null>(null);
   const [savingRem, setSavingRem] = useState(false);
 
@@ -116,6 +119,8 @@ export function TasksPage() {
     setTaskCategory('Personal');
     setTaskDue('');
     setTaskAttachment(null);
+    setOriginalTaskAttachmentPath(null);
+    setStagedTaskAttachments([]);
     setTaskError(null);
     setTaskModalOpen(true);
   }
@@ -138,8 +143,18 @@ export function TasksPage() {
           }
         : null,
     );
+    setOriginalTaskAttachmentPath(task.attachment_path ?? null);
+    setStagedTaskAttachments([]);
     setTaskError(null);
     setTaskModalOpen(true);
+  }
+
+  function closeTaskModal() {
+    for (const path of stagedTaskAttachments) {
+      void deleteAttachmentRecord(path);
+    }
+    setStagedTaskAttachments([]);
+    setTaskModalOpen(false);
   }
 
   function openCreateReminder() {
@@ -152,8 +167,17 @@ export function TasksPage() {
     setRemTaskId('');
     setRemBillId('');
     setRemAttachment(null);
+    setStagedRemAttachments([]);
     setRemError(null);
     setRemModalOpen(true);
+  }
+
+  function closeReminderModal() {
+    for (const path of stagedRemAttachments) {
+      void deleteAttachmentRecord(path);
+    }
+    setStagedRemAttachments([]);
+    setRemModalOpen(false);
   }
 
   const filteredTasks = useMemo(() => {
@@ -232,6 +256,18 @@ export function TasksPage() {
         await createTask(user.id, parsed.data);
         pushToast({ kind: 'success', title: 'Task created' });
       }
+      const finalPath = parsed.data.attachment_path ?? null;
+      const toCleanup = new Set<string>();
+      if (originalTaskAttachmentPath && originalTaskAttachmentPath !== finalPath) {
+        toCleanup.add(originalTaskAttachmentPath);
+      }
+      for (const path of stagedTaskAttachments) {
+        if (path !== finalPath) toCleanup.add(path);
+      }
+      for (const path of toCleanup) {
+        await deleteAttachmentRecord(path);
+      }
+      setStagedTaskAttachments([]);
       await invalidateWorkspace();
       setTaskModalOpen(false);
     } catch (err) {
@@ -274,6 +310,11 @@ export function TasksPage() {
     setSavingRem(true);
     try {
       const { log } = await createReminder(user.id, parsed.data);
+      const finalPath = parsed.data.attachment_path ?? null;
+      for (const path of stagedRemAttachments) {
+        if (path !== finalPath) await deleteAttachmentRecord(path);
+      }
+      setStagedRemAttachments([]);
       await invalidateWorkspace();
       setRemModalOpen(false);
       pushToast({
@@ -749,14 +790,14 @@ export function TasksPage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setTaskModalOpen(false)}
+              onClick={closeTaskModal}
               className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 8 }}
-              className="relative z-10 w-full max-w-md ll-glass-card-strong p-6"
+              className="relative z-10 w-full max-w-md max-h-[90vh] overflow-y-auto ll-glass-card-strong p-6"
             >
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-display font-bold text-lg text-ll-navy">
@@ -764,7 +805,7 @@ export function TasksPage() {
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setTaskModalOpen(false)}
+                  onClick={closeTaskModal}
                   aria-label="Close modal"
                   className="p-1.5 rounded-lg text-ll-muted hover:text-ll-navy"
                 >
@@ -857,8 +898,8 @@ export function TasksPage() {
                     setTaskError(null);
                     try {
                       const uploaded = await uploadAttachment(user.id, 'task', file);
-                      if (taskAttachment?.attachment_path) {
-                        await deleteAttachmentRecord(taskAttachment.attachment_path);
+                      if (uploaded.attachment_path) {
+                        setStagedTaskAttachments((prev) => [...prev, uploaded.attachment_path!]);
                       }
                       setTaskAttachment(uploaded);
                     } catch (err) {
@@ -867,9 +908,6 @@ export function TasksPage() {
                   }}
                   onOpenFile={taskAttachment ? () => openAttachment(taskAttachment) : undefined}
                   onRemoveFile={async () => {
-                    if (taskAttachment?.attachment_path) {
-                      await deleteAttachmentRecord(taskAttachment.attachment_path);
-                    }
                     setTaskAttachment(null);
                   }}
                 />
@@ -877,7 +915,7 @@ export function TasksPage() {
                 <div className="flex justify-end gap-2 pt-3 border-t border-ll-border">
                   <button
                     type="button"
-                    onClick={() => setTaskModalOpen(false)}
+                    onClick={closeTaskModal}
                     className="px-4 py-2 rounded-xl border border-ll-border text-sm font-semibold text-ll-navy"
                   >
                     Cancel
@@ -904,20 +942,20 @@ export function TasksPage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setRemModalOpen(false)}
+              onClick={closeReminderModal}
               className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 8 }}
-              className="relative z-10 w-full max-w-md ll-glass-card-strong p-6"
+              className="relative z-10 w-full max-w-md max-h-[90vh] overflow-y-auto ll-glass-card-strong p-6"
             >
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-display font-bold text-lg text-ll-navy">Schedule Reminder</h2>
                 <button
                   type="button"
-                  onClick={() => setRemModalOpen(false)}
+                  onClick={closeReminderModal}
                   aria-label="Close modal"
                   className="p-1.5 rounded-lg text-ll-muted hover:text-ll-navy"
                 >
@@ -1004,8 +1042,8 @@ export function TasksPage() {
                     setRemError(null);
                     try {
                       const uploaded = await uploadAttachment(user.id, 'reminder', file);
-                      if (remAttachment?.attachment_path) {
-                        await deleteAttachmentRecord(remAttachment.attachment_path);
+                      if (uploaded.attachment_path) {
+                        setStagedRemAttachments((prev) => [...prev, uploaded.attachment_path!]);
                       }
                       setRemAttachment(uploaded);
                     } catch (err) {
@@ -1014,9 +1052,6 @@ export function TasksPage() {
                   }}
                   onOpenFile={remAttachment ? () => openAttachment(remAttachment) : undefined}
                   onRemoveFile={async () => {
-                    if (remAttachment?.attachment_path) {
-                      await deleteAttachmentRecord(remAttachment.attachment_path);
-                    }
                     setRemAttachment(null);
                   }}
                 />
@@ -1024,7 +1059,7 @@ export function TasksPage() {
                 <div className="flex justify-end gap-2 pt-3 border-t border-ll-border">
                   <button
                     type="button"
-                    onClick={() => setRemModalOpen(false)}
+                    onClick={closeReminderModal}
                     className="px-4 py-2 rounded-xl border border-ll-border text-sm font-semibold text-ll-navy"
                   >
                     Cancel

@@ -1068,17 +1068,20 @@ export async function uploadAttachment(
   };
 }
 
-export async function openAttachment(meta: AttachmentMeta): Promise<void> {
+export async function openAttachment(meta: AttachmentMeta, forceDownload = false): Promise<void> {
   const triggerBlobOpen = (blob: Blob, fileName: string, mime: string) => {
     const objectUrl = URL.createObjectURL(blob);
-    const inlinePreview = mime.startsWith('image/') || mime === 'application/pdf' || mime.startsWith('text/');
+    const inlinePreview =
+      !forceDownload && (mime.startsWith('image/') || mime === 'application/pdf' || mime.startsWith('text/'));
     if (inlinePreview) {
       window.open(objectUrl, '_blank', 'noopener,noreferrer');
     } else {
       const link = document.createElement('a');
       link.href = objectUrl;
       link.download = fileName || 'attachment';
+      document.body.appendChild(link);
       link.click();
+      link.remove();
     }
     setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
   };

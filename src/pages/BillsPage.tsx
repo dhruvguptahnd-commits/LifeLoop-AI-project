@@ -77,6 +77,8 @@ export function BillsPage() {
   const [paid, setPaid] = useState(false);
   const [notes, setNotes] = useState('');
   const [billAttachment, setBillAttachment] = useState<AttachmentMeta | null>(null);
+  const [originalBillAttachmentPath, setOriginalBillAttachmentPath] = useState<string | null>(null);
+  const [stagedBillAttachments, setStagedBillAttachments] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Bill | null>(null);
@@ -98,6 +100,8 @@ export function BillsPage() {
     setPaid(false);
     setNotes('');
     setBillAttachment(null);
+    setOriginalBillAttachmentPath(null);
+    setStagedBillAttachments([]);
     setFormError(null);
     setModalOpen(true);
   }
@@ -111,19 +115,28 @@ export function BillsPage() {
     setDueDate(format(parseISO(bill.due_date), 'yyyy-MM-dd'));
     setPaid(bill.paid);
     setNotes(bill.notes || '');
-    setBillAttachment(
-      bill.attachment_name
-        ? {
-            attachment_path: bill.attachment_path,
-            attachment_name: bill.attachment_name,
-            attachment_mime: bill.attachment_mime,
-            attachment_size: bill.attachment_size,
-            attachment_url: bill.attachment_url,
-          }
-        : null,
-    );
+    const existingAttachment = bill.attachment_name
+      ? {
+          attachment_path: bill.attachment_path,
+          attachment_name: bill.attachment_name,
+          attachment_mime: bill.attachment_mime,
+          attachment_size: bill.attachment_size,
+          attachment_url: bill.attachment_url,
+        }
+      : null;
+    setBillAttachment(existingAttachment);
+    setOriginalBillAttachmentPath(bill.attachment_path ?? null);
+    setStagedBillAttachments([]);
     setFormError(null);
     setModalOpen(true);
+  }
+
+  function closeBillModal() {
+    for (const path of stagedBillAttachments) {
+      void deleteAttachmentRecord(path);
+    }
+    setStagedBillAttachments([]);
+    setModalOpen(false);
   }
 
   const metrics = useMemo(() => computeDashboardMetrics([], [], [], bills), [bills]);
@@ -174,6 +187,18 @@ export function BillsPage() {
         await createBill(user.id, parsed.data);
         pushToast({ kind: 'success', title: `Added "${parsed.data.title}"` });
       }
+      const finalPath = parsed.data.attachment_path ?? null;
+      const toCleanup = new Set<string>();
+      if (originalBillAttachmentPath && originalBillAttachmentPath !== finalPath) {
+        toCleanup.add(originalBillAttachmentPath);
+      }
+      for (const path of stagedBillAttachments) {
+        if (path !== finalPath) toCleanup.add(path);
+      }
+      for (const path of toCleanup) {
+        await deleteAttachmentRecord(path);
+      }
+      setStagedBillAttachments([]);
       await invalidateWorkspace();
       setModalOpen(false);
     } catch (err) {
@@ -580,6 +605,28 @@ export function BillsPage() {
                   <button
                     type="button"
                     onClick={async () => {
+                      try {
+                        await openAttachment(
+                          {
+                            attachment_path: fileRec.data_url ? `demo://${fileRec.id}` : `db://${fileRec.id}`,
+                            attachment_name: fileRec.file_name,
+                            attachment_mime: fileRec.mime_type,
+                            attachment_url: fileRec.data_url,
+                          },
+                          true,
+                        );
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Download failed', description: (err as Error).message });
+                      }
+                    }}
+                    aria-label={`Download ${fileRec.file_name}`}
+                    className="p-1.5 rounded-lg bg-ll-surface-elevated border border-ll-border text-ll-muted hover:text-ll-primary-accessible hover:border-ll-electric"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
                       await deleteAttachmentRecord(fileRec.data_url ? `demo://${fileRec.id}` : `db://${fileRec.id}`);
                       await invalidateWorkspace();
                       pushToast({ kind: 'info', title: `Removed "${fileRec.file_name}"` });
@@ -604,14 +651,14 @@ export function BillsPage() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setModalOpen(false)}
+              onClick={closeBillModal}
               className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm"
             />
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 8 }}
-              className="relative z-10 w-full max-w-md ll-glass-card-strong p-6"
+              className="relative z-10 w-full max-w-md max-h-[90vh] overflow-y-auto ll-glass-card-strong p-6"
             >
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-display font-bold text-lg text-ll-navy">
@@ -619,7 +666,7 @@ export function BillsPage() {
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
+                  onClick={closeBillModal}
                   aria-label="Close modal"
                   className="p-1.5 rounded-lg text-ll-muted hover:text-ll-navy"
                 >
@@ -734,8 +781,8 @@ export function BillsPage() {
                     setFormError(null);
                     try {
                       const uploaded = await uploadAttachment(user.id, 'bill', file);
-                      if (billAttachment?.attachment_path) {
-                        await deleteAttachmentRecord(billAttachment.attachment_path);
+                      if (uploaded.attachment_path) {
+                        setStagedBillAttachments((prev) => [...prev, uploaded.attachment_path!]);
                       }
                       setBillAttachment(uploaded);
                     } catch (err) {
@@ -744,9 +791,6 @@ export function BillsPage() {
                   }}
                   onOpenFile={billAttachment ? () => openAttachment(billAttachment) : undefined}
                   onRemoveFile={async () => {
-                    if (billAttachment?.attachment_path) {
-                      await deleteAttachmentRecord(billAttachment.attachment_path);
-                    }
                     setBillAttachment(null);
                   }}
                 />
@@ -764,7 +808,7 @@ export function BillsPage() {
                 <div className="flex justify-end gap-2 pt-3 border-t border-ll-border">
                   <button
                     type="button"
-                    onClick={() => setModalOpen(false)}
+                    onClick={closeBillModal}
                     className="px-4 py-2 rounded-xl border border-ll-border text-sm font-semibold text-ll-navy"
                   >
                     Cancel

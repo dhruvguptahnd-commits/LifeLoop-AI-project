@@ -26,8 +26,8 @@ export function FileAttachmentField({
   onSelectFile,
   onOpenFile,
   onRemoveFile,
-  accept = '.pdf,.png,.jpg,.jpeg,.webp,.csv,.xlsx,.xls,.doc,.docx,.txt,.json',
-  hint = 'PDF, images, CSV, Excel, Word or text up to 5 MB',
+  accept,
+  hint = 'Any file (PDF, image, CSV, Excel, Word, ZIP) up to 5 MB',
 }: FileAttachmentFieldProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
