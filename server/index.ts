@@ -438,6 +438,7 @@ app.post('/api/automation/reminder-created', async (req, res) => {
   const userEmail = typeof req.body?.user_email === 'string' ? req.body.user_email : undefined;
   const userName = typeof req.body?.user_name === 'string' ? req.body.user_name : undefined;
   const timezone = typeof req.body?.timezone === 'string' ? req.body.timezone : undefined;
+  const makeWebhookUrl = typeof req.body?.make_webhook_url === 'string' ? req.body.make_webhook_url : undefined;
   const reminder =
     (req.body?.reminder as Reminder | undefined) ??
     (isTest
@@ -465,6 +466,7 @@ app.post('/api/automation/reminder-created', async (req, res) => {
     userName,
     timezone,
     isTest,
+    makeWebhookUrl,
   });
   res.json({ log });
 });

@@ -199,13 +199,14 @@ export async function POST(request: Request): Promise<Response> {
     let profileName = 'there';
     let tz = parsed.data.timezone || 'UTC';
     let emailMakeEnabled = true;
+    let profileMakeUrl = '';
     if (sbCtx) {
       try {
         const profiles = await supabaseRest<
           Array<{
             display_name?: string;
             timezone?: string;
-            notification_prefs?: { emailMake?: boolean };
+            notification_prefs?: { emailMake?: boolean; makeWebhookUrl?: string };
           }>
         >(
           sbCtx,
@@ -214,6 +215,9 @@ export async function POST(request: Request): Promise<Response> {
         if (profiles[0]?.display_name) profileName = profiles[0].display_name;
         if (!parsed.data.timezone && profiles[0]?.timezone) tz = profiles[0].timezone;
         if (profiles[0]?.notification_prefs?.emailMake === false) emailMakeEnabled = false;
+        if (profiles[0]?.notification_prefs?.makeWebhookUrl) {
+          profileMakeUrl = profiles[0].notification_prefs.makeWebhookUrl;
+        }
       } catch {
         // Keep defaults if profile query fails
       }
@@ -386,7 +390,13 @@ export async function POST(request: Request): Promise<Response> {
           });
           const row = created[0];
           if (row) {
-            const makeUrl = process.env.MAKE_WEBHOOK_URL?.trim();
+            const safeProfileHook =
+              /^https:\/\/hook(?:\.[a-z0-9-]+)?\.(?:make|integromat)\.com\/[A-Za-z0-9_-]{8,}$/i.test(
+                profileMakeUrl,
+              )
+                ? profileMakeUrl
+                : '';
+            const makeUrl = process.env.MAKE_WEBHOOK_URL?.trim() || safeProfileHook;
             if (makeUrl && emailMakeEnabled) {
               const eventBody = JSON.stringify({
                 event: 'reminder.created',

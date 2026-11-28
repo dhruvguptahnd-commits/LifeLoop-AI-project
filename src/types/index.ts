@@ -11,7 +11,27 @@ export type NotificationPrefs = {
   inApp: boolean;
   emailMake: boolean;
   dailyDigest: boolean;
+  makeWebhookUrl?: string;
 };
+
+export interface AttachmentMeta {
+  attachment_path?: string | null;
+  attachment_name?: string | null;
+  attachment_mime?: string | null;
+  attachment_size?: number | null;
+  attachment_url?: string | null;
+}
+
+export interface FileAttachmentRecord {
+  id: string;
+  user_id: string;
+  entity_type: 'bill' | 'bill_report' | 'task' | 'reminder';
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  created_at: string;
+  data_url?: string;
+}
 
 export interface UserProfile {
   id: string;
@@ -25,7 +45,7 @@ export interface UserProfile {
   updated_at?: string;
 }
 
-export interface Task {
+export interface Task extends AttachmentMeta {
   id: string;
   user_id: string;
   title: string;
@@ -39,7 +59,7 @@ export interface Task {
   updated_at: string;
 }
 
-export interface Reminder {
+export interface Reminder extends AttachmentMeta {
   id: string;
   user_id: string;
   title: string;
@@ -75,7 +95,7 @@ export type BillCategory =
   | 'Education'
   | 'Other';
 
-export interface Bill {
+export interface Bill extends AttachmentMeta {
   id: string;
   user_id: string;
   title: string;
@@ -148,4 +168,5 @@ export interface WorkspaceExport {
   shopping_items: ShoppingItem[];
   bills: Bill[];
   notification_log: NotificationLog[];
+  file_attachments?: FileAttachmentRecord[];
 }

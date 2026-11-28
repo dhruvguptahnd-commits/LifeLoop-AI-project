@@ -1,11 +1,15 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
 
+const MAKE_WEBHOOK_REGEX =
+  /^https:\/\/hook(?:\.[a-z0-9-]+)?\.(?:make|integromat)\.com\/[A-Za-z0-9_-]{8,}$/i;
+
 const requestSchema = z.object({
   test: z.boolean().optional(),
   user_email: z.string().email().optional(),
   user_name: z.string().max(120).optional(),
   timezone: z.string().max(100).optional(),
+  make_webhook_url: z.string().trim().optional(),
   reminder: z
     .object({
       id: z.string().min(1),
@@ -93,7 +97,7 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ error: 'Invalid reminder payload' }, { status: 400 });
     }
 
-    const { test = false, user_email, user_name, timezone, reminder } = parsed.data;
+    const { test = false, user_email, user_name, timezone, make_webhook_url, reminder } = parsed.data;
     if (!test && !reminder) {
       return Response.json({ error: 'Reminder payload required unless test=true' }, { status: 400 });
     }
@@ -102,6 +106,7 @@ export async function POST(request: Request): Promise<Response> {
     let profileName = user_name || 'LifeLoop Member';
     let profileTz = timezone || 'UTC';
     let emailMakeEnabled = true;
+    let profileWebhookUrl = '';
 
     if (sbCtx) {
       try {
@@ -118,12 +123,15 @@ export async function POST(request: Request): Promise<Response> {
           const profiles = (await profRes.json()) as Array<{
             display_name?: string;
             timezone?: string;
-            notification_prefs?: { emailMake?: boolean };
+            notification_prefs?: { emailMake?: boolean; makeWebhookUrl?: string };
           }>;
           if (profiles[0]?.display_name) profileName = profiles[0].display_name;
           if (profiles[0]?.timezone) profileTz = profiles[0].timezone;
           if (profiles[0]?.notification_prefs?.emailMake === false) {
             emailMakeEnabled = false;
+          }
+          if (profiles[0]?.notification_prefs?.makeWebhookUrl) {
+            profileWebhookUrl = profiles[0].notification_prefs.makeWebhookUrl;
           }
         }
       } catch {
@@ -143,7 +151,10 @@ export async function POST(request: Request): Promise<Response> {
       recurrence: 'none',
     };
 
-    const webhookUrl = process.env.MAKE_WEBHOOK_URL?.trim();
+    const candidateUserWebhook =
+      (make_webhook_url && MAKE_WEBHOOK_REGEX.test(make_webhook_url) ? make_webhook_url : '') ||
+      (profileWebhookUrl && MAKE_WEBHOOK_REGEX.test(profileWebhookUrl) ? profileWebhookUrl : '');
+    const webhookUrl = process.env.MAKE_WEBHOOK_URL?.trim() || candidateUserWebhook;
     const sharedSecret = process.env.MAKE_SHARED_SECRET?.trim() ?? '';
 
     if (!webhookUrl) {

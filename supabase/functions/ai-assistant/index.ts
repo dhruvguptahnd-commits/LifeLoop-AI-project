@@ -221,8 +221,15 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     const userEmail = authData.user.email ?? '';
-    const emailMakeEnabled =
-      (profile?.notification_prefs as { emailMake?: boolean } | null)?.emailMake !== false;
+    const prefs = profile?.notification_prefs as { emailMake?: boolean; makeWebhookUrl?: string } | null;
+    const emailMakeEnabled = prefs?.emailMake !== false;
+    const profileMakeWebhook =
+      prefs?.makeWebhookUrl &&
+      /^https:\/\/hook(?:\.[a-z0-9-]+)?\.(?:make|integromat)\.com\/[A-Za-z0-9_-]{8,}$/i.test(
+        prefs.makeWebhookUrl,
+      )
+        ? prefs.makeWebhookUrl
+        : '';
 
     const timezone = profile?.timezone ?? 'UTC';
     const nowIso = new Date().toISOString();
@@ -355,7 +362,7 @@ Deno.serve(async (req) => {
           if (error) {
             toolResult = { ok: false, error: error.message };
           } else {
-            const makeWebhookUrl = Deno.env.get('MAKE_WEBHOOK_URL')?.trim();
+            const makeWebhookUrl = Deno.env.get('MAKE_WEBHOOK_URL')?.trim() || profileMakeWebhook;
             if (makeWebhookUrl && emailMakeEnabled) {
               const eventBody = JSON.stringify({
                 event: 'reminder.created',

@@ -14,12 +14,24 @@ export const registerSchema = z.object({
     .max(128, 'Password is too long.'),
 });
 
+const attachmentFields = {
+  attachment_path: z.string().max(300).optional().nullable(),
+  attachment_name: z.string().max(255).optional().nullable(),
+  attachment_mime: z.string().max(150).optional().nullable(),
+  attachment_size: z.number().int().nonnegative().max(5_242_880).optional().nullable(),
+  attachment_url: z.string().optional().nullable(),
+};
+
+export const MAKE_WEBHOOK_REGEX =
+  /^https:\/\/hook(?:\.[a-z0-9-]+)?\.(?:make|integromat)\.com\/[A-Za-z0-9_-]{8,}$/i;
+
 export const taskSchema = z.object({
   title: z.string().trim().min(1, 'Task title is required.').max(240, 'Max 240 characters.'),
   description: z.string().trim().max(1000).optional().nullable(),
   priority: z.enum(['low', 'medium', 'high']),
   category: z.string().trim().min(1).max(60).default('Personal'),
   due_at: z.string().optional().nullable(),
+  ...attachmentFields,
 });
 
 export const reminderSchema = z.object({
@@ -29,6 +41,7 @@ export const reminderSchema = z.object({
   recurrence: z.enum(['none', 'daily', 'weekly', 'monthly']).default('none'),
   related_task_id: z.string().optional().nullable(),
   related_bill_id: z.string().optional().nullable(),
+  ...attachmentFields,
 });
 
 export const shoppingItemSchema = z.object({
@@ -45,6 +58,7 @@ export const billSchema = z.object({
   due_date: z.string().min(1, 'Due date is required.'),
   paid: z.boolean().default(false),
   notes: z.string().trim().max(500).optional().nullable(),
+  ...attachmentFields,
 });
 
 export const aiPromptSchema = z.object({
@@ -61,5 +75,12 @@ export const settingsSchema = z.object({
     inApp: z.boolean(),
     emailMake: z.boolean(),
     dailyDigest: z.boolean(),
+    makeWebhookUrl: z
+      .string()
+      .trim()
+      .optional()
+      .refine((val) => !val || MAKE_WEBHOOK_REGEX.test(val), {
+        message: 'Enter a valid Make.com webhook URL (https://hook.<region>.make.com/...).',
+      }),
   }),
 });

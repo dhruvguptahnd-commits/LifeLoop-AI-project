@@ -4,8 +4,10 @@ import { getLocalTimezone } from '@/utils/dateUtils';
 import type {
   AIProposedAction,
   AppMode,
+  AttachmentMeta,
   Bill,
   ChatMessage,
+  FileAttachmentRecord,
   IntegrationHealth,
   NotificationLog,
   Reminder,
@@ -27,10 +29,11 @@ export interface WorkspaceData {
   shopping_items: ShoppingItem[];
   bills: Bill[];
   notification_log: NotificationLog[];
+  file_attachments: FileAttachmentRecord[];
 }
 
 // --- Live Supabase Row Mappers (reconciles DB columns with UI types) ---
-interface DbTaskRow {
+interface DbTaskRow extends AttachmentMeta {
   id: string;
   user_id: string;
   title: string;
@@ -56,7 +59,7 @@ interface DbShoppingRow {
   updated_at?: string;
 }
 
-interface DbBillRow {
+interface DbBillRow extends AttachmentMeta {
   id: string;
   user_id: string;
   title: string;
@@ -95,6 +98,10 @@ function mapDbTask(row: DbTaskRow): Task {
     due_at: row.due_at ?? null,
     completed: row.status === 'completed',
     completed_at: row.completed_at ?? null,
+    attachment_path: row.attachment_path ?? null,
+    attachment_name: row.attachment_name ?? null,
+    attachment_mime: row.attachment_mime ?? null,
+    attachment_size: row.attachment_size ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at || row.created_at,
   };
@@ -128,6 +135,10 @@ function mapDbBill(row: DbBillRow): Bill {
     paid: Boolean(row.is_paid),
     paid_at: row.paid_at ?? null,
     notes: row.notes ?? null,
+    attachment_path: row.attachment_path ?? null,
+    attachment_name: row.attachment_name ?? null,
+    attachment_mime: row.attachment_mime ?? null,
+    attachment_size: row.attachment_size ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at || row.created_at,
   };
@@ -168,6 +179,7 @@ function getDefaultDemoWorkspace(): WorkspaceData {
     shopping_items: [],
     bills: [],
     notification_log: [],
+    file_attachments: [],
   };
 }
 
@@ -257,13 +269,18 @@ export async function fetchIntegrationHealth(): Promise<IntegrationHealth> {
 
 export async function fetchWorkspace(userId?: string): Promise<WorkspaceData> {
   if (isSupabaseConfigured && supabase && userId) {
-    const [profileRes, tasksRes, remRes, shopRes, billsRes, logsRes, authRes] = await Promise.all([
+    const [profileRes, tasksRes, remRes, shopRes, billsRes, logsRes, filesRes, authRes] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
       supabase.from('tasks').select('*').order('created_at', { ascending: false }),
       supabase.from('reminders').select('*').order('remind_at', { ascending: true }),
       supabase.from('shopping_items').select('*').order('created_at', { ascending: false }),
       supabase.from('bills').select('*').order('due_date', { ascending: true }),
       supabase.from('notification_log').select('*').order('sent_at', { ascending: false }).limit(50),
+      supabase
+        .from('file_attachments')
+        .select('id, user_id, entity_type, file_name, mime_type, file_size, created_at')
+        .order('created_at', { ascending: false })
+        .limit(100),
       supabase.auth.getUser(),
     ]);
 
@@ -300,6 +317,7 @@ export async function fetchWorkspace(userId?: string): Promise<WorkspaceData> {
       shopping_items: ((shopRes.data ?? []) as DbShoppingRow[]).map(mapDbShopping),
       bills: ((billsRes.data ?? []) as DbBillRow[]).map(mapDbBill),
       notification_log: (logsRes.data ?? []) as NotificationLog[],
+      file_attachments: (filesRes.data ?? []) as FileAttachmentRecord[],
     };
   }
 
@@ -344,9 +362,24 @@ export async function updateUserProfile(
 }
 
 // --- Tasks ---
+function pickAttachmentDbFields(meta?: AttachmentMeta) {
+  return {
+    attachment_path: meta?.attachment_path ?? null,
+    attachment_name: meta?.attachment_name ?? null,
+    attachment_mime: meta?.attachment_mime ?? null,
+    attachment_size: meta?.attachment_size ?? null,
+  };
+}
+
 export async function createTask(
   userId: string,
-  input: { title: string; description?: string | null; priority: TaskPriority; category: string; due_at?: string | null },
+  input: {
+    title: string;
+    description?: string | null;
+    priority: TaskPriority;
+    category: string;
+    due_at?: string | null;
+  } & AttachmentMeta,
 ): Promise<Task> {
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase
@@ -359,6 +392,7 @@ export async function createTask(
         category: input.category || 'Personal',
         due_at: input.due_at ?? null,
         status: 'pending',
+        ...pickAttachmentDbFields(input),
       })
       .select()
       .single();
@@ -381,6 +415,8 @@ export async function createTask(
       due_at: input.due_at ?? null,
       completed: false,
       completed_at: null,
+      ...pickAttachmentDbFields(input),
+      attachment_url: input.attachment_url ?? null,
       created_at: nowIso,
       updated_at: nowIso,
     };
@@ -392,7 +428,22 @@ export async function createTask(
 
 export async function updateTask(
   taskId: string,
-  patch: Partial<Pick<Task, 'title' | 'description' | 'priority' | 'category' | 'due_at' | 'completed'>>,
+  patch: Partial<
+    Pick<
+      Task,
+      | 'title'
+      | 'description'
+      | 'priority'
+      | 'category'
+      | 'due_at'
+      | 'completed'
+      | 'attachment_path'
+      | 'attachment_name'
+      | 'attachment_mime'
+      | 'attachment_size'
+      | 'attachment_url'
+    >
+  >,
 ): Promise<Task> {
   if (isSupabaseConfigured && supabase) {
     const payload: Record<string, unknown> = {};
@@ -401,6 +452,10 @@ export async function updateTask(
     if (patch.priority !== undefined) payload.priority = patch.priority;
     if (patch.category !== undefined) payload.category = patch.category;
     if (patch.due_at !== undefined) payload.due_at = patch.due_at;
+    if (patch.attachment_path !== undefined) payload.attachment_path = patch.attachment_path;
+    if (patch.attachment_name !== undefined) payload.attachment_name = patch.attachment_name;
+    if (patch.attachment_mime !== undefined) payload.attachment_mime = patch.attachment_mime;
+    if (patch.attachment_size !== undefined) payload.attachment_size = patch.attachment_size;
     if (typeof patch.completed === 'boolean') {
       payload.status = patch.completed ? 'completed' : 'pending';
       payload.completed_at = patch.completed ? new Date().toISOString() : null;
@@ -459,12 +514,22 @@ export async function createReminder(
     recurrence: ReminderRecurrence;
     related_task_id?: string | null;
     related_bill_id?: string | null;
-  },
+  } & AttachmentMeta,
 ): Promise<{ reminder: Reminder; log?: NotificationLog }> {
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase
       .from('reminders')
-      .insert({ ...input, user_id: userId, status: 'upcoming' })
+      .insert({
+        user_id: userId,
+        title: input.title,
+        description: input.description ?? null,
+        remind_at: input.remind_at,
+        recurrence: input.recurrence,
+        related_task_id: input.related_task_id ?? null,
+        related_bill_id: input.related_bill_id ?? null,
+        status: 'upcoming',
+        ...pickAttachmentDbFields(input),
+      })
       .select()
       .single();
     if (error) throw new Error(error.message);
@@ -554,6 +619,7 @@ export async function sendTestMakeEmail(params?: {
   userEmail?: string;
   userName?: string;
   timezone?: string;
+  makeWebhookUrl?: string;
 }): Promise<{ dispatched: boolean; log: NotificationLog }> {
   const headers: Record<string, string> = {};
   let userEmail = params?.userEmail;
@@ -580,6 +646,7 @@ export async function sendTestMakeEmail(params?: {
       user_email: userEmail,
       user_name: userName,
       timezone: params?.timezone || getLocalTimezone(),
+      make_webhook_url: params?.makeWebhookUrl?.trim() || undefined,
     }),
   });
 }
@@ -701,7 +768,7 @@ export async function createBill(
     due_date: string;
     paid: boolean;
     notes?: string | null;
-  },
+  } & AttachmentMeta,
 ): Promise<Bill> {
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase
@@ -716,6 +783,7 @@ export async function createBill(
         is_paid: input.paid,
         paid_at: input.paid ? new Date().toISOString() : null,
         notes: input.notes ?? null,
+        ...pickAttachmentDbFields(input),
       })
       .select()
       .single();
@@ -739,6 +807,8 @@ export async function createBill(
       paid: input.paid,
       paid_at: input.paid ? nowIso : null,
       notes: input.notes ?? null,
+      ...pickAttachmentDbFields(input),
+      attachment_url: input.attachment_url ?? null,
       created_at: nowIso,
       updated_at: nowIso,
     };
@@ -750,7 +820,23 @@ export async function createBill(
 
 export async function updateBill(
   billId: string,
-  patch: Partial<Pick<Bill, 'title' | 'category' | 'amount' | 'bill_date' | 'due_date' | 'paid' | 'notes'>>,
+  patch: Partial<
+    Pick<
+      Bill,
+      | 'title'
+      | 'category'
+      | 'amount'
+      | 'bill_date'
+      | 'due_date'
+      | 'paid'
+      | 'notes'
+      | 'attachment_path'
+      | 'attachment_name'
+      | 'attachment_mime'
+      | 'attachment_size'
+      | 'attachment_url'
+    >
+  >,
 ): Promise<Bill> {
   if (isSupabaseConfigured && supabase) {
     const payload: Record<string, unknown> = {};
@@ -760,6 +846,10 @@ export async function updateBill(
     if (patch.bill_date !== undefined) payload.bill_date = toPgDate(patch.bill_date);
     if (patch.due_date !== undefined) payload.due_date = toPgDate(patch.due_date);
     if (patch.notes !== undefined) payload.notes = patch.notes;
+    if (patch.attachment_path !== undefined) payload.attachment_path = patch.attachment_path;
+    if (patch.attachment_name !== undefined) payload.attachment_name = patch.attachment_name;
+    if (patch.attachment_mime !== undefined) payload.attachment_mime = patch.attachment_mime;
+    if (patch.attachment_size !== undefined) payload.attachment_size = patch.attachment_size;
     if (typeof patch.paid === 'boolean') {
       payload.is_paid = patch.paid;
       payload.paid_at = patch.paid ? new Date().toISOString() : null;
@@ -890,6 +980,158 @@ export function saveChatHistory(messages: ChatMessage[]): void {
   }
 }
 
+// --- File Attachments (Bill Reports, Receipts, Task & Reminder Files) ---
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5 MB
+
+function readFileAsBase64(file: File): Promise<{ base64: string; dataUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected file.'));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      const commaIdx = dataUrl.indexOf(',');
+      const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+      resolve({ base64, dataUrl });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function base64ToBlob(base64: string, mimeType: string): Blob {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType || 'application/octet-stream' });
+}
+
+export async function uploadAttachment(
+  userId: string,
+  entityType: 'bill' | 'bill_report' | 'task' | 'reminder',
+  file: File,
+): Promise<AttachmentMeta & { record: FileAttachmentRecord }> {
+  if (file.size <= 0) throw new Error('Selected file is empty.');
+  if (file.size > MAX_ATTACHMENT_BYTES) {
+    throw new Error('File must be 5 MB or smaller.');
+  }
+
+  const mime = file.type || 'application/octet-stream';
+  const { base64, dataUrl } = await readFileAsBase64(file);
+
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('file_attachments')
+      .insert({
+        user_id: userId,
+        entity_type: entityType,
+        file_name: file.name,
+        mime_type: mime,
+        file_size: file.size,
+        data_base64: base64,
+      })
+      .select('id, user_id, entity_type, file_name, mime_type, file_size, created_at')
+      .single();
+
+    if (error) throw new Error(error.message);
+    const rec = data as FileAttachmentRecord;
+    return {
+      attachment_path: `db://${rec.id}`,
+      attachment_name: rec.file_name,
+      attachment_mime: rec.mime_type,
+      attachment_size: rec.file_size,
+      record: rec,
+    };
+  }
+
+  const local = readLocalFallback();
+  const id = createId('file');
+  const rec: FileAttachmentRecord = {
+    id,
+    user_id: userId,
+    entity_type: entityType,
+    file_name: file.name,
+    mime_type: mime,
+    file_size: file.size,
+    created_at: new Date().toISOString(),
+    data_url: dataUrl,
+  };
+  local.file_attachments = [rec, ...(local.file_attachments ?? [])].slice(0, 50);
+  writeLocalFallback(local);
+  return {
+    attachment_path: `demo://${id}`,
+    attachment_name: rec.file_name,
+    attachment_mime: rec.mime_type,
+    attachment_size: rec.file_size,
+    attachment_url: dataUrl,
+    record: rec,
+  };
+}
+
+export async function openAttachment(meta: AttachmentMeta): Promise<void> {
+  const triggerBlobOpen = (blob: Blob, fileName: string, mime: string) => {
+    const objectUrl = URL.createObjectURL(blob);
+    const inlinePreview = mime.startsWith('image/') || mime === 'application/pdf' || mime.startsWith('text/');
+    if (inlinePreview) {
+      window.open(objectUrl, '_blank', 'noopener,noreferrer');
+    } else {
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = fileName || 'attachment';
+      link.click();
+    }
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  };
+
+  if (meta.attachment_url?.startsWith('data:')) {
+    const [header, b64] = meta.attachment_url.split(',');
+    const mime = header?.match(/data:([^;]+)/)?.[1] || meta.attachment_mime || 'application/octet-stream';
+    triggerBlobOpen(base64ToBlob(b64 ?? '', mime), meta.attachment_name || 'attachment', mime);
+    return;
+  }
+
+  if (meta.attachment_path?.startsWith('demo://')) {
+    const id = meta.attachment_path.slice('demo://'.length);
+    const local = readLocalFallback();
+    const found = (local.file_attachments ?? []).find((f) => f.id === id);
+    if (!found?.data_url) throw new Error('File content is no longer in local browser storage.');
+    const [header, b64] = found.data_url.split(',');
+    const mime = header?.match(/data:([^;]+)/)?.[1] || found.mime_type;
+    triggerBlobOpen(base64ToBlob(b64 ?? '', mime), found.file_name, mime);
+    return;
+  }
+
+  if (meta.attachment_path?.startsWith('db://') && isSupabaseConfigured && supabase) {
+    const id = meta.attachment_path.slice('db://'.length);
+    const { data, error } = await supabase
+      .from('file_attachments')
+      .select('file_name, mime_type, data_base64')
+      .eq('id', id)
+      .single();
+    if (error || !data) throw new Error(error?.message || 'File not found.');
+    const row = data as { file_name: string; mime_type: string; data_base64: string };
+    triggerBlobOpen(base64ToBlob(row.data_base64, row.mime_type), row.file_name, row.mime_type);
+    return;
+  }
+
+  throw new Error('No downloadable file attached.');
+}
+
+export async function deleteAttachmentRecord(attachmentPath?: string | null): Promise<void> {
+  if (!attachmentPath) return;
+  if (attachmentPath.startsWith('db://') && isSupabaseConfigured && supabase) {
+    const id = attachmentPath.slice('db://'.length);
+    await supabase.from('file_attachments').delete().eq('id', id);
+    return;
+  }
+  if (attachmentPath.startsWith('demo://')) {
+    const id = attachmentPath.slice('demo://'.length);
+    const local = readLocalFallback();
+    local.file_attachments = (local.file_attachments ?? []).filter((f) => f.id !== id);
+    writeLocalFallback(local);
+  }
+}
+
 // --- Export & Danger Zone ---
 export async function exportWorkspaceJson(userId?: string): Promise<WorkspaceExport> {
   const data = await fetchWorkspace(userId);
@@ -908,6 +1150,7 @@ export async function clearUserAccountData(userId: string, reseedSamples = false
       supabase.from('shopping_items').delete().eq('user_id', userId),
       supabase.from('bills').delete().eq('user_id', userId),
       supabase.from('notification_log').delete().eq('user_id', userId),
+      supabase.from('file_attachments').delete().eq('user_id', userId),
     ]);
     return;
   }

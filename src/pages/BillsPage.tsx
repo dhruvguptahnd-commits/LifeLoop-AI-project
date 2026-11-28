@@ -14,12 +14,19 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CheckCircle2, Edit3, Plus, Receipt, RotateCcw, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Download, Edit3, FileText, Paperclip, Plus, Receipt, RotateCcw, Trash2, X } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useWorkspace } from '@/hooks/useWorkspace';
-import { createBill, deleteBill, updateBill } from '@/services/dataService';
+import {
+  createBill,
+  deleteAttachmentRecord,
+  deleteBill,
+  openAttachment,
+  updateBill,
+  uploadAttachment,
+} from '@/services/dataService';
 import { billSchema } from '@/lib/validation';
 import {
   computeBillsByCategory,
@@ -28,9 +35,10 @@ import {
 } from '@/utils/calculations';
 import { formatDateShort } from '@/utils/dateUtils';
 import { cn, formatCurrency } from '@/lib/utils';
-import type { Bill } from '@/types';
+import type { AttachmentMeta, Bill } from '@/types';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { FileAttachmentField, formatFileSize } from '@/components/ui/FileAttachmentField';
 
 const CHART_COLORS = ['#005CAD', '#378BEE', '#55C8FF', '#8BDFFF', '#465F85', '#169C6F'];
 const BILL_CATEGORIES = [
@@ -52,6 +60,10 @@ export function BillsPage() {
   const timezone = workspace?.profile?.timezone || 'UTC';
   const currency = workspace?.profile?.currency || 'USD';
   const bills = useMemo(() => workspace?.bills ?? [], [workspace?.bills]);
+  const billReportFiles = useMemo(
+    () => (workspace?.file_attachments ?? []).filter((f) => f.entity_type === 'bill_report'),
+    [workspace?.file_attachments],
+  );
 
   const [filter, setFilter] = useState<'all' | 'unpaid' | 'paid'>('all');
   const [modalOpen, setModalOpen] = useState(false);
@@ -64,6 +76,7 @@ export function BillsPage() {
   const [dueDate, setDueDate] = useState(format(new Date(Date.now() + 7 * 86400 * 1000), 'yyyy-MM-dd'));
   const [paid, setPaid] = useState(false);
   const [notes, setNotes] = useState('');
+  const [billAttachment, setBillAttachment] = useState<AttachmentMeta | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Bill | null>(null);
@@ -84,6 +97,7 @@ export function BillsPage() {
     setDueDate(format(new Date(Date.now() + 7 * 86400 * 1000), 'yyyy-MM-dd'));
     setPaid(false);
     setNotes('');
+    setBillAttachment(null);
     setFormError(null);
     setModalOpen(true);
   }
@@ -97,6 +111,17 @@ export function BillsPage() {
     setDueDate(format(parseISO(bill.due_date), 'yyyy-MM-dd'));
     setPaid(bill.paid);
     setNotes(bill.notes || '');
+    setBillAttachment(
+      bill.attachment_name
+        ? {
+            attachment_path: bill.attachment_path,
+            attachment_name: bill.attachment_name,
+            attachment_mime: bill.attachment_mime,
+            attachment_size: bill.attachment_size,
+            attachment_url: bill.attachment_url,
+          }
+        : null,
+    );
     setFormError(null);
     setModalOpen(true);
   }
@@ -128,6 +153,11 @@ export function BillsPage() {
       due_date: new Date(`${dueDate}T12:00:00`).toISOString(),
       paid,
       notes: notes || null,
+      attachment_path: billAttachment?.attachment_path ?? null,
+      attachment_name: billAttachment?.attachment_name ?? null,
+      attachment_mime: billAttachment?.attachment_mime ?? null,
+      attachment_size: billAttachment?.attachment_size ?? null,
+      attachment_url: billAttachment?.attachment_url ?? null,
     });
 
     if (!parsed.success) {
@@ -214,6 +244,40 @@ export function BillsPage() {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            disabled={bills.length === 0}
+            onClick={() => {
+              const csvCell = (val: string | number | null | undefined) =>
+                `"${String(val ?? '').replace(/"/g, '""')}"`;
+              const rows = [
+                ['Title', 'Category', 'Amount', 'Currency', 'Bill Date', 'Due Date', 'Status', 'Attachment', 'Notes'],
+                ...bills.map((b) => [
+                  b.title,
+                  b.category,
+                  b.amount.toFixed(2),
+                  currency,
+                  formatDateShort(b.bill_date, timezone),
+                  formatDateShort(b.due_date, timezone),
+                  b.paid ? 'Paid' : 'Unpaid',
+                  b.attachment_name || '',
+                  b.notes || '',
+                ]),
+              ];
+              const csv = rows.map((r) => r.map(csvCell).join(',')).join('\n');
+              const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `lifeloop-bill-report-${new Date().toISOString().slice(0, 10)}.csv`;
+              link.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-ll-surface-elevated border border-ll-border text-xs font-semibold text-ll-navy hover:border-ll-electric disabled:opacity-50"
+          >
+            <Download className="w-4 h-4 text-ll-primary-accessible" />
+            <span>Export Report (CSV)</span>
+          </button>
           <button
             type="button"
             onClick={openCreate}
@@ -372,6 +436,22 @@ export function BillsPage() {
                       {bill.category} · Due {formatDateShort(bill.due_date, timezone)}
                     </p>
                     {bill.notes && <p className="text-xs text-ll-muted mt-1">{bill.notes}</p>}
+                    {bill.attachment_name && bill.attachment_path && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await openAttachment(bill);
+                          } catch (err) {
+                            pushToast({ kind: 'error', title: 'Could not open file', description: (err as Error).message });
+                          }
+                        }}
+                        className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-ll-bg-2 border border-ll-border text-[11px] font-semibold text-ll-primary-accessible hover:border-ll-electric"
+                      >
+                        <Paperclip className="w-3 h-3" />
+                        <span className="truncate max-w-[180px]">{bill.attachment_name}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
                 <span
@@ -433,6 +513,88 @@ export function BillsPage() {
           ))}
         </section>
       )}
+
+      {/* Bill Reports & Uploaded Documents */}
+      <section className="ll-glass-card p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display font-bold text-lg text-ll-navy">Bill Reports &amp; Uploaded Documents</h2>
+            <p className="text-xs text-ll-muted">
+              Upload any monthly bill report, utility statement, invoice PDF, spreadsheet, or receipt image.
+            </p>
+          </div>
+          <span className="font-mono text-xs text-ll-muted tabular-nums">{billReportFiles.length} file(s)</span>
+        </div>
+
+        <FileAttachmentField
+          label="Upload Bill Report / Statement"
+          value={null}
+          onSelectFile={async (file) => {
+            if (!user) return;
+            try {
+              await uploadAttachment(user.id, 'bill_report', file);
+              await invalidateWorkspace();
+              pushToast({ kind: 'success', title: `Uploaded "${file.name}"` });
+            } catch (err) {
+              pushToast({ kind: 'error', title: 'Upload failed', description: (err as Error).message });
+            }
+          }}
+          onRemoveFile={async () => {}}
+        />
+
+        {billReportFiles.length > 0 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {billReportFiles.map((fileRec) => (
+              <div
+                key={fileRec.id}
+                className="flex items-center justify-between gap-2 p-3 rounded-xl bg-ll-bg-2/70 border border-ll-border"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <FileText className="w-4 h-4 text-ll-primary-accessible shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-ll-navy truncate">{fileRec.file_name}</p>
+                    <p className="font-mono text-[11px] text-ll-muted">
+                      {formatFileSize(fileRec.file_size)} · {formatDateShort(fileRec.created_at, timezone)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await openAttachment({
+                          attachment_path: fileRec.data_url ? `demo://${fileRec.id}` : `db://${fileRec.id}`,
+                          attachment_name: fileRec.file_name,
+                          attachment_mime: fileRec.mime_type,
+                          attachment_url: fileRec.data_url,
+                        });
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Could not open file', description: (err as Error).message });
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-ll-surface-elevated border border-ll-border text-[11px] font-semibold text-ll-primary-accessible hover:border-ll-electric"
+                  >
+                    View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteAttachmentRecord(fileRec.data_url ? `demo://${fileRec.id}` : `db://${fileRec.id}`);
+                      await invalidateWorkspace();
+                      pushToast({ kind: 'info', title: `Removed "${fileRec.file_name}"` });
+                    }}
+                    aria-label={`Delete ${fileRec.file_name}`}
+                    className="p-1.5 rounded-lg text-ll-muted hover:text-ll-danger hover:bg-[var(--ll-danger-bg)]"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Add/Edit Bill Modal */}
       <AnimatePresence>
@@ -563,6 +725,31 @@ export function BillsPage() {
                     className="ll-input w-full px-3 py-2 text-sm"
                   />
                 </div>
+
+                <FileAttachmentField
+                  label="Receipt / Invoice / Bill Report (optional)"
+                  value={billAttachment}
+                  onSelectFile={async (file) => {
+                    if (!user) return;
+                    setFormError(null);
+                    try {
+                      const uploaded = await uploadAttachment(user.id, 'bill', file);
+                      if (billAttachment?.attachment_path) {
+                        await deleteAttachmentRecord(billAttachment.attachment_path);
+                      }
+                      setBillAttachment(uploaded);
+                    } catch (err) {
+                      setFormError((err as Error).message);
+                    }
+                  }}
+                  onOpenFile={billAttachment ? () => openAttachment(billAttachment) : undefined}
+                  onRemoveFile={async () => {
+                    if (billAttachment?.attachment_path) {
+                      await deleteAttachmentRecord(billAttachment.attachment_path);
+                    }
+                    setBillAttachment(null);
+                  }}
+                />
 
                 <label className="flex items-center gap-2.5 cursor-pointer">
                   <input

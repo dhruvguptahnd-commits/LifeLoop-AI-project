@@ -69,8 +69,9 @@ export function SettingsPage() {
   const [timezone, setTimezone] = useState('UTC');
   const [currency, setCurrency] = useState<(typeof CURRENCIES)[number]>('USD');
   const [inApp, setInApp] = useState(true);
-  const [emailMake, setEmailMake] = useState(false);
+  const [emailMake, setEmailMake] = useState(true);
   const [dailyDigest, setDailyDigest] = useState(true);
+  const [makeWebhookUrl, setMakeWebhookUrl] = useState('');
   const [saving, setSaving] = useState(false);
   const [testingEmail, setTestingEmail] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
@@ -82,8 +83,9 @@ export function SettingsPage() {
     setTimezone(workspace.profile.timezone || 'UTC');
     setCurrency((workspace.profile.currency as (typeof CURRENCIES)[number]) || 'USD');
     setInApp(workspace.profile.notification_prefs?.inApp ?? true);
-    setEmailMake(workspace.profile.notification_prefs?.emailMake ?? false);
+    setEmailMake(workspace.profile.notification_prefs?.emailMake ?? true);
     setDailyDigest(workspace.profile.notification_prefs?.dailyDigest ?? false);
+    setMakeWebhookUrl(workspace.profile.notification_prefs?.makeWebhookUrl ?? '');
   }, [workspace?.profile]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -94,7 +96,12 @@ export function SettingsPage() {
       timezone,
       currency,
       theme,
-      notification_prefs: { inApp, emailMake, dailyDigest },
+      notification_prefs: {
+        inApp,
+        emailMake,
+        dailyDigest,
+        makeWebhookUrl: makeWebhookUrl.trim() || undefined,
+      },
     });
 
     if (!parsed.success) {
@@ -250,8 +257,24 @@ export function SettingsPage() {
               onChange={(e) => setEmailMake(e.target.checked)}
               className="rounded"
             />
-            <span>Make.com email webhook delivery (requires MAKE_WEBHOOK_URL)</span>
+            <span>Make.com email webhook delivery</span>
           </label>
+          <div className="pl-6 space-y-1">
+            <label htmlFor="set-make-hook" className="block text-xs font-semibold text-ll-navy">
+              Make.com Custom Webhook URL (optional if set in Vercel)
+            </label>
+            <input
+              id="set-make-hook"
+              type="url"
+              value={makeWebhookUrl}
+              onChange={(e) => setMakeWebhookUrl(e.target.value)}
+              placeholder="https://hook.us1.make.com/xxxxxxxxxxxxxxxxxxxx"
+              className="ll-input w-full px-3 py-2 text-xs font-mono"
+            />
+            <p className="text-[11px] text-ll-muted">
+              Paste the webhook URL from Make.com Scenario 1 (<code className="font-mono">docs/make/instant-reminder-webhook.json</code>) and click Save Preferences.
+            </p>
+          </div>
           <label className="flex items-center gap-2.5 text-sm text-ll-navy cursor-pointer">
             <input
               type="checkbox"
@@ -313,7 +336,13 @@ export function SettingsPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <p className="font-semibold text-sm text-ll-navy">Make.com Email Automation</p>
-                <p className="text-xs text-ll-muted">{health?.make.detail ?? 'Checking...'}</p>
+                <p className="text-xs text-ll-muted">
+                  {health?.make.status === 'connected'
+                    ? health.make.detail
+                    : makeWebhookUrl.trim()
+                      ? 'Personal Make.com webhook URL configured — click Send Test Email to verify.'
+                      : (health?.make.detail ?? 'Checking...')}
+                </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -326,6 +355,7 @@ export function SettingsPage() {
                         userEmail: workspace?.profile?.email || user?.email,
                         userName: workspace?.profile?.display_name || user?.displayName,
                         timezone,
+                        makeWebhookUrl: makeWebhookUrl.trim() || undefined,
                       });
                       await invalidateWorkspace();
                       pushToast({
@@ -350,15 +380,20 @@ export function SettingsPage() {
                 >
                   {testingEmail ? 'Sending...' : 'Send Test Email'}
                 </button>
-                <StatusPill status={health?.make.status ?? 'not_configured'} />
+                <StatusPill
+                  status={
+                    health?.make.status === 'connected' || makeWebhookUrl.trim()
+                      ? 'connected'
+                      : (health?.make.status ?? 'not_configured')
+                  }
+                />
               </div>
             </div>
-            {health?.make.status !== 'connected' && (
+            {health?.make.status !== 'connected' && !makeWebhookUrl.trim() && (
               <p className="text-[11px] text-ll-muted leading-relaxed">
-                Import <code className="font-mono">docs/make/instant-reminder-webhook.json</code> &amp;{' '}
-                <code className="font-mono">docs/make/scheduled-due-reminders.json</code> in Make.com, then add{' '}
-                <code className="font-mono">MAKE_WEBHOOK_URL</code> and <code className="font-mono">MAKE_SHARED_SECRET</code>{' '}
-                to Vercel &amp; Supabase secrets.
+                Import <code className="font-mono">docs/make/instant-reminder-webhook.json</code> in Make.com, paste its{' '}
+                <code className="font-mono">https://hook.*.make.com/...</code> URL above and save — or set{' '}
+                <code className="font-mono">MAKE_WEBHOOK_URL</code> in Vercel.
               </p>
             )}
           </div>

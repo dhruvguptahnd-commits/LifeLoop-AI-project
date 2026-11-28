@@ -10,6 +10,7 @@ import {
   Edit3,
   LayoutGrid,
   List,
+  Paperclip,
   Plus,
   Repeat,
   Search,
@@ -32,17 +33,21 @@ import { useWorkspace } from '@/hooks/useWorkspace';
 import {
   createReminder,
   createTask,
+  deleteAttachmentRecord,
   deleteReminder,
   deleteTask,
+  openAttachment,
   updateTask,
+  uploadAttachment,
 } from '@/services/dataService';
 import { reminderSchema, taskSchema } from '@/lib/validation';
 import { formatDateTimeInTz, isTodayInTz, isUpcomingDate } from '@/utils/dateUtils';
 import { cn } from '@/lib/utils';
-import type { ReminderRecurrence, Task, TaskFilter, TaskPriority, TaskSort } from '@/types';
+import type { AttachmentMeta, ReminderRecurrence, Task, TaskFilter, TaskPriority, TaskSort } from '@/types';
 import { PriorityBadge } from '@/components/ui/PriorityBadge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { FileAttachmentField } from '@/components/ui/FileAttachmentField';
 
 const PRIORITY_WEIGHT: Record<TaskPriority, number> = { high: 3, medium: 2, low: 1 };
 
@@ -71,6 +76,7 @@ export function TasksPage() {
   const [taskPriority, setTaskPriority] = useState<TaskPriority>('medium');
   const [taskCategory, setTaskCategory] = useState('Personal');
   const [taskDue, setTaskDue] = useState('');
+  const [taskAttachment, setTaskAttachment] = useState<AttachmentMeta | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [savingTask, setSavingTask] = useState(false);
 
@@ -82,6 +88,7 @@ export function TasksPage() {
   const [remRecurrence, setRemRecurrence] = useState<ReminderRecurrence>('none');
   const [remTaskId, setRemTaskId] = useState('');
   const [remBillId, setRemBillId] = useState('');
+  const [remAttachment, setRemAttachment] = useState<AttachmentMeta | null>(null);
   const [remError, setRemError] = useState<string | null>(null);
   const [savingRem, setSavingRem] = useState(false);
 
@@ -108,6 +115,7 @@ export function TasksPage() {
     setTaskPriority('medium');
     setTaskCategory('Personal');
     setTaskDue('');
+    setTaskAttachment(null);
     setTaskError(null);
     setTaskModalOpen(true);
   }
@@ -119,6 +127,17 @@ export function TasksPage() {
     setTaskPriority(task.priority);
     setTaskCategory(task.category || 'Personal');
     setTaskDue(task.due_at ? format(parseISO(task.due_at), "yyyy-MM-dd'T'HH:mm") : '');
+    setTaskAttachment(
+      task.attachment_name
+        ? {
+            attachment_path: task.attachment_path,
+            attachment_name: task.attachment_name,
+            attachment_mime: task.attachment_mime,
+            attachment_size: task.attachment_size,
+            attachment_url: task.attachment_url,
+          }
+        : null,
+    );
     setTaskError(null);
     setTaskModalOpen(true);
   }
@@ -132,6 +151,7 @@ export function TasksPage() {
     setRemRecurrence('none');
     setRemTaskId('');
     setRemBillId('');
+    setRemAttachment(null);
     setRemError(null);
     setRemModalOpen(true);
   }
@@ -191,6 +211,11 @@ export function TasksPage() {
       priority: taskPriority,
       category: taskCategory || 'Personal',
       due_at: dueIso,
+      attachment_path: taskAttachment?.attachment_path ?? null,
+      attachment_name: taskAttachment?.attachment_name ?? null,
+      attachment_mime: taskAttachment?.attachment_mime ?? null,
+      attachment_size: taskAttachment?.attachment_size ?? null,
+      attachment_url: taskAttachment?.attachment_url ?? null,
     });
 
     if (!parsed.success) {
@@ -234,6 +259,11 @@ export function TasksPage() {
       recurrence: remRecurrence,
       related_task_id: remTaskId || null,
       related_bill_id: remBillId || null,
+      attachment_path: remAttachment?.attachment_path ?? null,
+      attachment_name: remAttachment?.attachment_name ?? null,
+      attachment_mime: remAttachment?.attachment_mime ?? null,
+      attachment_size: remAttachment?.attachment_size ?? null,
+      attachment_url: remAttachment?.attachment_url ?? null,
     });
 
     if (!parsed.success) {
@@ -456,6 +486,22 @@ export function TasksPage() {
                         {task.due_at ? formatDateTimeInTz(task.due_at, timezone, 'MMM d, h:mm a') : 'No due date'}
                       </span>
                       <span className="font-sans font-semibold text-ll-primary-accessible">{task.category}</span>
+                      {task.attachment_name && task.attachment_path && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await openAttachment(task);
+                            } catch (err) {
+                              pushToast({ kind: 'error', title: 'Could not open file', description: (err as Error).message });
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-ll-bg-2 border border-ll-border font-sans text-[11px] font-semibold text-ll-primary-accessible hover:border-ll-electric"
+                        >
+                          <Paperclip className="w-3 h-3" />
+                          <span className="truncate max-w-[140px]">{task.attachment_name}</span>
+                        </button>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -659,7 +705,7 @@ export function TasksPage() {
                         </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3 text-xs text-ll-muted font-mono tabular-nums">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-ll-muted font-mono tabular-nums">
                       <span className="inline-flex items-center gap-1">
                         <CalendarIcon className="w-3 h-3 text-ll-primary-accessible" />
                         {formatDateTimeInTz(rem.remind_at, timezone, 'MMM d, yyyy · h:mm a')}
@@ -669,6 +715,22 @@ export function TasksPage() {
                           <Repeat className="w-3 h-3" />
                           {rem.recurrence}
                         </span>
+                      )}
+                      {rem.attachment_name && rem.attachment_path && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await openAttachment(rem);
+                            } catch (err) {
+                              pushToast({ kind: 'error', title: 'Could not open file', description: (err as Error).message });
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-ll-surface-elevated border border-ll-border font-sans text-[11px] font-semibold text-ll-primary-accessible hover:border-ll-electric"
+                        >
+                          <Paperclip className="w-3 h-3" />
+                          <span className="truncate max-w-[120px]">{rem.attachment_name}</span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -786,6 +848,31 @@ export function TasksPage() {
                     className="ll-input w-full px-3 py-2 text-sm"
                   />
                 </div>
+
+                <FileAttachmentField
+                  label="Attach document / file (optional)"
+                  value={taskAttachment}
+                  onSelectFile={async (file) => {
+                    if (!user) return;
+                    setTaskError(null);
+                    try {
+                      const uploaded = await uploadAttachment(user.id, 'task', file);
+                      if (taskAttachment?.attachment_path) {
+                        await deleteAttachmentRecord(taskAttachment.attachment_path);
+                      }
+                      setTaskAttachment(uploaded);
+                    } catch (err) {
+                      setTaskError((err as Error).message);
+                    }
+                  }}
+                  onOpenFile={taskAttachment ? () => openAttachment(taskAttachment) : undefined}
+                  onRemoveFile={async () => {
+                    if (taskAttachment?.attachment_path) {
+                      await deleteAttachmentRecord(taskAttachment.attachment_path);
+                    }
+                    setTaskAttachment(null);
+                  }}
+                />
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-ll-border">
                   <button
@@ -908,6 +995,31 @@ export function TasksPage() {
                     </select>
                   </div>
                 </div>
+
+                <FileAttachmentField
+                  label="Attach file / document (optional)"
+                  value={remAttachment}
+                  onSelectFile={async (file) => {
+                    if (!user) return;
+                    setRemError(null);
+                    try {
+                      const uploaded = await uploadAttachment(user.id, 'reminder', file);
+                      if (remAttachment?.attachment_path) {
+                        await deleteAttachmentRecord(remAttachment.attachment_path);
+                      }
+                      setRemAttachment(uploaded);
+                    } catch (err) {
+                      setRemError((err as Error).message);
+                    }
+                  }}
+                  onOpenFile={remAttachment ? () => openAttachment(remAttachment) : undefined}
+                  onRemoveFile={async () => {
+                    if (remAttachment?.attachment_path) {
+                      await deleteAttachmentRecord(remAttachment.attachment_path);
+                    }
+                    setRemAttachment(null);
+                  }}
+                />
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-ll-border">
                   <button

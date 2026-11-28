@@ -7,14 +7,23 @@ export function signWebhookPayload(payload: string, secret: string): string {
   return crypto.createHmac('sha256', secret).update(payload).digest('hex');
 }
 
+const MAKE_WEBHOOK_REGEX =
+  /^https:\/\/hook(?:\.[a-z0-9-]+)?\.(?:make|integromat)\.com\/[A-Za-z0-9_-]{8,}$/i;
+
 export async function dispatchReminderWebhook(
   reminder: Reminder,
-  options?: { userEmail?: string; userName?: string; timezone?: string; isTest?: boolean },
+  options?: { userEmail?: string; userName?: string; timezone?: string; isTest?: boolean; makeWebhookUrl?: string },
 ): Promise<NotificationLog> {
-  const webhookUrl = process.env.MAKE_WEBHOOK_URL?.trim();
+  const store = await readDemoStore();
+  const candidateHook =
+    (options?.makeWebhookUrl && MAKE_WEBHOOK_REGEX.test(options.makeWebhookUrl) ? options.makeWebhookUrl : '') ||
+    (store.profile.notification_prefs?.makeWebhookUrl &&
+    MAKE_WEBHOOK_REGEX.test(store.profile.notification_prefs.makeWebhookUrl)
+      ? store.profile.notification_prefs.makeWebhookUrl
+      : '');
+  const webhookUrl = process.env.MAKE_WEBHOOK_URL?.trim() || candidateHook;
   const secret = process.env.MAKE_SHARED_SECRET?.trim() ?? '';
   const nowIso = new Date().toISOString();
-  const store = await readDemoStore();
   const resolvedEmail = options?.userEmail || store.profile.email || '';
   const resolvedName = options?.userName || store.profile.display_name || 'LifeLoop Member';
   const resolvedTz = options?.timezone || store.profile.timezone || 'UTC';
