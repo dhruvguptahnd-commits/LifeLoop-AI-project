@@ -787,10 +787,12 @@ export async function sendAssistantMessage(params: {
           body: JSON.stringify(params),
         });
       } catch (proxyError) {
+        const edgeMsg = error?.message;
+        const proxyMsg = proxyError instanceof Error ? proxyError.message : '';
         throw new Error(
-          proxyError instanceof Error
-            ? proxyError.message
-            : error?.message || 'AI Assistant unavailable.',
+          edgeMsg && proxyMsg && edgeMsg !== proxyMsg
+            ? `${proxyMsg} (Edge Function error: ${edgeMsg})`
+            : proxyMsg || edgeMsg || 'AI Assistant unavailable.',
         );
       }
     }

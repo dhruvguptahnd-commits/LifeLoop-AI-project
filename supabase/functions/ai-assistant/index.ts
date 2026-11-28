@@ -7,13 +7,32 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { z } from 'https://esm.sh/zod@3.24.2';
 
 const ALLOWED_ORIGIN = Deno.env.get('ALLOWED_ORIGIN') ?? '*';
-const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash';
+const GEMINI_MODEL = Deno.env.get('GEMINI_MODEL')?.trim() || 'gemini-3.5-flash';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+function buildCorsHeaders(req: Request): Record<string, string> {
+  const reqOrigin = req.headers.get('origin') ?? '';
+  const configured = ALLOWED_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean);
+  const isAllowedDevOrVercel =
+    reqOrigin.startsWith('http://localhost:') ||
+    reqOrigin.startsWith('http://127.0.0.1:') ||
+    /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(reqOrigin);
+
+  let allowOrigin = '*';
+  if (!configured.includes('*')) {
+    if (reqOrigin && (configured.includes(reqOrigin) || isAllowedDevOrVercel)) {
+      allowOrigin = reqOrigin;
+    } else {
+      allowOrigin = configured[0] ?? '*';
+    }
+  }
+
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+}
 
 const requestSchema = z.object({
   message: z.string().trim().min(1).max(1000),
@@ -135,6 +154,7 @@ const toolDeclarations = [
 ];
 
 Deno.serve(async (req) => {
+  const corsHeaders = buildCorsHeaders(req);
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
