@@ -13,6 +13,7 @@ import {
 } from '../src/lib/validation.js';
 import type { Bill, IntegrationHealth, Reminder, ShoppingItem, Task } from '../src/types/index.js';
 import { dispatchReminderWebhook, processDueRemindersLocal } from './automation.js';
+import { POST as analyzeFileHandler } from '../api/ai/analyze-file.js';
 import { runGeminiAssistant } from './gemini.js';
 import { readDemoStore, resetDemoStore, writeDemoStore } from './store.js';
 
@@ -429,6 +430,21 @@ app.post('/api/ai/chat', async (req, res) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : 'AI assistant error.';
     res.status(502).json({ error: message });
+  }
+});
+
+app.post('/api/ai/analyze-file', async (req, res) => {
+  try {
+    const webReq = new Request(`http://localhost:${port}/api/ai/analyze-file`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req.body ?? {}),
+    });
+    const webRes = await analyzeFileHandler(webReq);
+    const data = await webRes.json();
+    res.status(webRes.status).json(data);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'File analysis error.' });
   }
 });
 

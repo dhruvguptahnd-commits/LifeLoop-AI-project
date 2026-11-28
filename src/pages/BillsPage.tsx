@@ -14,12 +14,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CheckCircle2, Download, Edit3, FileText, Paperclip, Plus, Receipt, RotateCcw, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Download, Edit3, FileText, Paperclip, Plus, Receipt, RotateCcw, Sparkles, Trash2, X } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import {
+  analyzeExistingAttachment,
+  analyzeUploadedFile,
   createBill,
   deleteAttachmentRecord,
   deleteBill,
@@ -35,10 +37,11 @@ import {
 } from '@/utils/calculations';
 import { formatDateShort } from '@/utils/dateUtils';
 import { cn, formatCurrency } from '@/lib/utils';
-import type { AttachmentMeta, Bill } from '@/types';
+import type { AttachmentMeta, Bill, FileAnalysisResult } from '@/types';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FileAttachmentField, formatFileSize } from '@/components/ui/FileAttachmentField';
+import { FileAnalysisPanel } from '@/components/ui/FileAnalysisPanel';
 
 const CHART_COLORS = ['#005CAD', '#378BEE', '#55C8FF', '#8BDFFF', '#465F85', '#169C6F'];
 const BILL_CATEGORIES = [
@@ -79,6 +82,10 @@ export function BillsPage() {
   const [billAttachment, setBillAttachment] = useState<AttachmentMeta | null>(null);
   const [originalBillAttachmentPath, setOriginalBillAttachmentPath] = useState<string | null>(null);
   const [stagedBillAttachments, setStagedBillAttachments] = useState<string[]>([]);
+  const [billAnalysis, setBillAnalysis] = useState<FileAnalysisResult | null>(null);
+  const [analyzingBillFile, setAnalyzingBillFile] = useState(false);
+  const [reportAnalysis, setReportAnalysis] = useState<FileAnalysisResult | null>(null);
+  const [analyzingReport, setAnalyzingReport] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Bill | null>(null);
@@ -102,6 +109,8 @@ export function BillsPage() {
     setBillAttachment(null);
     setOriginalBillAttachmentPath(null);
     setStagedBillAttachments([]);
+    setBillAnalysis(null);
+    setAnalyzingBillFile(false);
     setFormError(null);
     setModalOpen(true);
   }
@@ -127,6 +136,8 @@ export function BillsPage() {
     setBillAttachment(existingAttachment);
     setOriginalBillAttachmentPath(bill.attachment_path ?? null);
     setStagedBillAttachments([]);
+    setBillAnalysis(null);
+    setAnalyzingBillFile(false);
     setFormError(null);
     setModalOpen(true);
   }
@@ -136,7 +147,29 @@ export function BillsPage() {
       void deleteAttachmentRecord(path);
     }
     setStagedBillAttachments([]);
+    setBillAnalysis(null);
+    setAnalyzingBillFile(false);
     setModalOpen(false);
+  }
+
+  function applyAnalysisToBillForm(analysis: FileAnalysisResult) {
+    if (analysis.suggestedTitle) setTitle(analysis.suggestedTitle);
+    if (typeof analysis.suggestedAmount === 'number' && !Number.isNaN(analysis.suggestedAmount)) {
+      setAmount(String(analysis.suggestedAmount));
+    }
+    if (analysis.suggestedCategory && BILL_CATEGORIES.includes(analysis.suggestedCategory)) {
+      setCategory(analysis.suggestedCategory);
+    }
+    if (analysis.suggestedBillDate && /^\d{4}-\d{2}-\d{2}$/.test(analysis.suggestedBillDate)) {
+      setBillDate(analysis.suggestedBillDate);
+    }
+    if (analysis.suggestedDueDate && /^\d{4}-\d{2}-\d{2}$/.test(analysis.suggestedDueDate)) {
+      setDueDate(analysis.suggestedDueDate);
+    }
+    if (analysis.summary) {
+      setNotes((prev) => prev || analysis.summary.slice(0, 220));
+    }
+    pushToast({ kind: 'success', title: 'Auto-filled bill fields from file analysis' });
   }
 
   const metrics = useMemo(() => computeDashboardMetrics([], [], [], bills), [bills]);
@@ -560,11 +593,30 @@ export function BillsPage() {
               await uploadAttachment(user.id, 'bill_report', file);
               await invalidateWorkspace();
               pushToast({ kind: 'success', title: `Uploaded "${file.name}"` });
+              setAnalyzingReport(true);
+              try {
+                const analysis = await analyzeUploadedFile(file);
+                setReportAnalysis(analysis);
+              } finally {
+                setAnalyzingReport(false);
+              }
             } catch (err) {
               pushToast({ kind: 'error', title: 'Upload failed', description: (err as Error).message });
             }
           }}
           onRemoveFile={async () => {}}
+        />
+
+        <FileAnalysisPanel
+          analyzing={analyzingReport}
+          analysis={reportAnalysis}
+          currency={currency}
+          onCreateBill={(analysis) => {
+            openCreate();
+            applyAnalysisToBillForm(analysis);
+            setBillAnalysis(analysis);
+          }}
+          onDismiss={() => setReportAnalysis(null)}
         />
 
         {billReportFiles.length > 0 && (
@@ -590,6 +642,30 @@ export function BillsPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setAnalyzingReport(true);
+                      try {
+                        const analysis = await analyzeExistingAttachment({
+                          attachment_path: fileRec.data_url ? `demo://${fileRec.id}` : `db://${fileRec.id}`,
+                          attachment_name: fileRec.file_name,
+                          attachment_mime: fileRec.mime_type,
+                          attachment_url: fileRec.data_url,
+                        });
+                        setReportAnalysis(analysis);
+                      } catch (err) {
+                        pushToast({ kind: 'error', title: 'Analysis failed', description: (err as Error).message });
+                      } finally {
+                        setAnalyzingReport(false);
+                      }
+                    }}
+                    title="Extract & analyze file content"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-ll-surface-elevated border border-ll-border text-[11px] font-semibold text-ll-primary-accessible hover:border-ll-electric"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    Analyze
+                  </button>
                   <button
                     type="button"
                     onClick={async () => {
@@ -792,6 +868,13 @@ export function BillsPage() {
                         setStagedBillAttachments((prev) => [...prev, uploaded.attachment_path!]);
                       }
                       setBillAttachment(uploaded);
+                      setAnalyzingBillFile(true);
+                      try {
+                        const analysis = await analyzeUploadedFile(file);
+                        setBillAnalysis(analysis);
+                      } finally {
+                        setAnalyzingBillFile(false);
+                      }
                     } catch (err) {
                       setFormError((err as Error).message);
                     }
@@ -799,7 +882,17 @@ export function BillsPage() {
                   onOpenFile={billAttachment ? () => openAttachment(billAttachment) : undefined}
                   onRemoveFile={async () => {
                     setBillAttachment(null);
+                    setBillAnalysis(null);
                   }}
+                />
+
+                <FileAnalysisPanel
+                  analyzing={analyzingBillFile}
+                  analysis={billAnalysis}
+                  currency={currency}
+                  applyLabel="Auto-Fill Bill Fields"
+                  onApplyToForm={applyAnalysisToBillForm}
+                  onDismiss={() => setBillAnalysis(null)}
                 />
 
                 <label className="flex items-center gap-2.5 cursor-pointer">

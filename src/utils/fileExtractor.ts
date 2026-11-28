@@ -1,0 +1,177 @@
+import mammoth from 'mammoth';
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url';
+import type { FileAnalysisResult } from '@/types';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+const MAX_EXTRACTED_CHARS = 12_000;
+
+const TEXT_EXTENSIONS = new Set([
+  'txt',
+  'csv',
+  'tsv',
+  'json',
+  'md',
+  'markdown',
+  'log',
+  'xml',
+  'html',
+  'htm',
+  'yaml',
+  'yml',
+  'ini',
+  'env',
+  'sql',
+]);
+
+function getExtension(fileName: string): string {
+  const parts = fileName.toLowerCase().split('.');
+  return parts.length > 1 ? parts[parts.length - 1] : '';
+}
+
+function cleanText(raw: string): string {
+  return raw
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, MAX_EXTRACTED_CHARS);
+}
+
+/**
+ * Automatically extracts readable text from PDF, DOCX, and text-based files in the browser.
+ */
+export async function extractTextFromFile(file: File): Promise<string> {
+  const ext = getExtension(file.name);
+  const mime = (file.type || '').toLowerCase();
+
+  if (mime === 'application/pdf' || ext === 'pdf') {
+    const buffer = await file.arrayBuffer();
+    const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buffer) }).promise;
+    const pageLimit = Math.min(doc.numPages, 20);
+    const pages: string[] = [];
+    for (let i = 1; i <= pageLimit; i += 1) {
+      const page = await doc.getPage(i);
+      const content = await page.getTextContent();
+      const pageText = content.items
+        .map((item) => ('str' in item ? item.str : ''))
+        .filter(Boolean)
+        .join(' ');
+      if (pageText.trim()) pages.push(pageText.trim());
+    }
+    return cleanText(pages.join('\n\n'));
+  }
+
+  if (
+    mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    ext === 'docx'
+  ) {
+    const buffer = await file.arrayBuffer();
+    const result = await mammoth.extractRawText({ arrayBuffer: buffer });
+    return cleanText(result.value || '');
+  }
+
+  if (mime.startsWith('text/') || mime === 'application/json' || TEXT_EXTENSIONS.has(ext)) {
+    const text = await file.text();
+    return cleanText(text);
+  }
+
+  return '';
+}
+
+function parseSuggestedDate(raw: string): string | null {
+  const isoMatch = raw.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+  if (isoMatch) return isoMatch[1];
+
+  const slashMatch = raw.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/);
+  if (slashMatch) {
+    const first = Number(slashMatch[1]);
+    const second = Number(slashMatch[2]);
+    const year = slashMatch[3];
+    const month = first > 12 ? second : first;
+    const day = first > 12 ? first : second;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+function inferBillCategory(text: string): string {
+  const lower = text.toLowerCase();
+  if (/electric|power|water|gas|utility|utilities/.test(lower)) return 'Utilities';
+  if (/internet|wifi|fiber|broadband|mobile|phone|telecom/.test(lower)) return 'Internet & Phone';
+  if (/rent|lease|mortgage|housing|apartment/.test(lower)) return 'Housing';
+  if (/aws|vercel|supabase|netflix|spotify|cloud|subscription|saas/.test(lower)) return 'Cloud & Subscriptions';
+  if (/uber|lyft|fuel|petrol|diesel|flight|train|transit|parking/.test(lower)) return 'Transport';
+  if (/tuition|course|book|school|university|college|education/.test(lower)) return 'Education';
+  return 'Other';
+}
+
+/**
+ * Local deterministic fallback analyzer when the AI endpoint is offline or unconfigured.
+ */
+export function buildLocalHeuristicAnalysis(
+  fileName: string,
+  mimeType: string,
+  extractedText: string,
+): FileAnalysisResult {
+  const lines = extractedText
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const baseName = fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+  const amountMatch =
+    extractedText.match(
+      /(?:total|amount(?:\s+due)?|balance(?:\s+due)?|subtotal|grand\s+total)[^\n]{0,24}?(?:[$₹€£]|USD|INR|EUR)\s*([\d,]+(?:\.\d{1,2})?)/i,
+    ) ||
+    extractedText.match(/(?:total|amount(?:\s+due)?|balance|subtotal)\s*[:-]?\s*([\d,]+\.\d{2})/i) ||
+    extractedText.match(/[$₹€£]\s*([\d,]+(?:\.\d{1,2})?)/);
+  const suggestedAmount = amountMatch ? Number(amountMatch[1].replace(/,/g, '')) : null;
+
+  const dueLine = lines.find((l) => /due|pay by|deadline/i.test(l) && parseSuggestedDate(l) !== null);
+  const dateLine = lines.find((l) => !/due|pay by|deadline/i.test(l) && /date|issued|invoice/i.test(l) && parseSuggestedDate(l) !== null);
+  const suggestedDueDate = dueLine ? parseSuggestedDate(dueLine) : null;
+  const suggestedBillDate = dateLine ? parseSuggestedDate(dateLine) : parseSuggestedDate(extractedText);
+
+  const lower = `${fileName}\n${extractedText}`.toLowerCase();
+  const documentType: FileAnalysisResult['documentType'] =
+    /receipt/.test(lower)
+      ? 'receipt'
+      : /statement|report|summary/.test(lower)
+        ? 'statement'
+        : /invoice|bill|amount due|payment/.test(lower)
+          ? 'bill'
+          : /task|todo|checklist|action item/.test(lower)
+            ? 'task'
+            : extractedText
+              ? 'note'
+              : 'other';
+
+  const suggestedTitle =
+    lines.find((l) => l.length >= 3 && l.length <= 70 && !/^date:|^amount:/i.test(l)) || baseName || fileName;
+
+  const keyPoints = lines.slice(0, 5);
+  const summary = extractedText
+    ? `Extracted ${extractedText.length} characters across ${lines.length} line(s) from ${fileName}.${
+        suggestedAmount !== null && !Number.isNaN(suggestedAmount) ? ` Detected amount: ${suggestedAmount}.` : ''
+      }`
+    : `Uploaded ${fileName} (${mimeType || 'binary file'}). No plain text layer was found locally.`;
+
+  return {
+    fileName,
+    mimeType,
+    extractedText,
+    summary,
+    documentType,
+    suggestedTitle,
+    suggestedCategory: inferBillCategory(`${fileName}\n${extractedText}`),
+    suggestedAmount: suggestedAmount !== null && !Number.isNaN(suggestedAmount) ? suggestedAmount : null,
+    suggestedBillDate,
+    suggestedDueDate,
+    keyPoints,
+    source: 'local',
+  };
+}

@@ -1,12 +1,14 @@
 import { createId } from '@/lib/utils';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { getLocalTimezone } from '@/utils/dateUtils';
+import { buildLocalHeuristicAnalysis, extractTextFromFile } from '@/utils/fileExtractor';
 import type {
   AIProposedAction,
   AppMode,
   AttachmentMeta,
   Bill,
   ChatMessage,
+  FileAnalysisResult,
   FileAttachmentRecord,
   IntegrationHealth,
   NotificationLog,
@@ -1134,6 +1136,94 @@ export async function deleteAttachmentRecord(attachmentPath?: string | null): Pr
     local.file_attachments = (local.file_attachments ?? []).filter((f) => f.id !== id);
     writeLocalFallback(local);
   }
+}
+
+async function runFileAnalysisRequest(
+  fileName: string,
+  mimeType: string,
+  extractedText: string,
+  imageBase64?: string,
+): Promise<FileAnalysisResult> {
+  try {
+    const res = await fetch('/api/ai/analyze-file', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileName,
+        mimeType,
+        extractedText,
+        imageBase64,
+      }),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { ok?: boolean; analysis?: FileAnalysisResult };
+      if (json.ok && json.analysis) {
+        return json.analysis;
+      }
+    }
+  } catch {
+    // Fall back to deterministic local extraction analysis
+  }
+  return buildLocalHeuristicAnalysis(fileName, mimeType, extractedText);
+}
+
+export async function analyzeUploadedFile(file: File): Promise<FileAnalysisResult> {
+  const mimeType = file.type || 'application/octet-stream';
+  let extractedText = '';
+  try {
+    extractedText = await extractTextFromFile(file);
+  } catch {
+    extractedText = '';
+  }
+
+  let imageBase64: string | undefined;
+  if (mimeType.startsWith('image/') && file.size <= 3.5 * 1024 * 1024) {
+    try {
+      const { base64 } = await readFileAsBase64(file);
+      imageBase64 = base64;
+    } catch {
+      imageBase64 = undefined;
+    }
+  }
+
+  return runFileAnalysisRequest(file.name, mimeType, extractedText, imageBase64);
+}
+
+export async function analyzeExistingAttachment(meta: AttachmentMeta): Promise<FileAnalysisResult> {
+  const fileName = meta.attachment_name || 'attachment';
+  const mimeType = meta.attachment_mime || 'application/octet-stream';
+  let blob: Blob | null = null;
+
+  if (meta.attachment_url?.startsWith('data:')) {
+    const [header, b64] = meta.attachment_url.split(',');
+    const parsedMime = header?.match(/data:([^;]+)/)?.[1] || mimeType;
+    blob = base64ToBlob(b64 ?? '', parsedMime);
+  } else if (meta.attachment_path?.startsWith('demo://')) {
+    const id = meta.attachment_path.slice('demo://'.length);
+    const local = readLocalFallback();
+    const found = (local.file_attachments ?? []).find((f) => f.id === id);
+    if (!found?.data_url) throw new Error('File content is no longer in local browser storage.');
+    const [header, b64] = found.data_url.split(',');
+    const parsedMime = header?.match(/data:([^;]+)/)?.[1] || found.mime_type;
+    blob = base64ToBlob(b64 ?? '', parsedMime);
+  } else if (meta.attachment_path?.startsWith('db://') && isSupabaseConfigured && supabase) {
+    const id = meta.attachment_path.slice('db://'.length);
+    const { data, error } = await supabase
+      .from('file_attachments')
+      .select('file_name, mime_type, data_base64')
+      .eq('id', id)
+      .single();
+    if (error || !data) throw new Error(error?.message || 'File not found.');
+    const row = data as { file_name: string; mime_type: string; data_base64: string };
+    blob = base64ToBlob(row.data_base64, row.mime_type);
+  }
+
+  if (!blob) {
+    throw new Error('No file content available to analyze.');
+  }
+
+  const file = new File([blob], fileName, { type: mimeType });
+  return analyzeUploadedFile(file);
 }
 
 // --- Export & Danger Zone ---

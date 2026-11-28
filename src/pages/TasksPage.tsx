@@ -31,6 +31,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useWorkspace } from '@/hooks/useWorkspace';
 import {
+  analyzeUploadedFile,
   createReminder,
   createTask,
   deleteAttachmentRecord,
@@ -43,11 +44,20 @@ import {
 import { reminderSchema, taskSchema } from '@/lib/validation';
 import { formatDateTimeInTz, isTodayInTz, isUpcomingDate } from '@/utils/dateUtils';
 import { cn } from '@/lib/utils';
-import type { AttachmentMeta, ReminderRecurrence, Task, TaskFilter, TaskPriority, TaskSort } from '@/types';
+import type {
+  AttachmentMeta,
+  FileAnalysisResult,
+  ReminderRecurrence,
+  Task,
+  TaskFilter,
+  TaskPriority,
+  TaskSort,
+} from '@/types';
 import { PriorityBadge } from '@/components/ui/PriorityBadge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FileAttachmentField } from '@/components/ui/FileAttachmentField';
+import { FileAnalysisPanel } from '@/components/ui/FileAnalysisPanel';
 
 const PRIORITY_WEIGHT: Record<TaskPriority, number> = { high: 3, medium: 2, low: 1 };
 
@@ -79,6 +89,8 @@ export function TasksPage() {
   const [taskAttachment, setTaskAttachment] = useState<AttachmentMeta | null>(null);
   const [originalTaskAttachmentPath, setOriginalTaskAttachmentPath] = useState<string | null>(null);
   const [stagedTaskAttachments, setStagedTaskAttachments] = useState<string[]>([]);
+  const [taskAnalysis, setTaskAnalysis] = useState<FileAnalysisResult | null>(null);
+  const [analyzingTaskFile, setAnalyzingTaskFile] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [savingTask, setSavingTask] = useState(false);
 
@@ -92,6 +104,8 @@ export function TasksPage() {
   const [remBillId, setRemBillId] = useState('');
   const [remAttachment, setRemAttachment] = useState<AttachmentMeta | null>(null);
   const [stagedRemAttachments, setStagedRemAttachments] = useState<string[]>([]);
+  const [remAnalysis, setRemAnalysis] = useState<FileAnalysisResult | null>(null);
+  const [analyzingRemFile, setAnalyzingRemFile] = useState(false);
   const [remError, setRemError] = useState<string | null>(null);
   const [savingRem, setSavingRem] = useState(false);
 
@@ -121,6 +135,8 @@ export function TasksPage() {
     setTaskAttachment(null);
     setOriginalTaskAttachmentPath(null);
     setStagedTaskAttachments([]);
+    setTaskAnalysis(null);
+    setAnalyzingTaskFile(false);
     setTaskError(null);
     setTaskModalOpen(true);
   }
@@ -145,6 +161,8 @@ export function TasksPage() {
     );
     setOriginalTaskAttachmentPath(task.attachment_path ?? null);
     setStagedTaskAttachments([]);
+    setTaskAnalysis(null);
+    setAnalyzingTaskFile(false);
     setTaskError(null);
     setTaskModalOpen(true);
   }
@@ -154,6 +172,8 @@ export function TasksPage() {
       void deleteAttachmentRecord(path);
     }
     setStagedTaskAttachments([]);
+    setTaskAnalysis(null);
+    setAnalyzingTaskFile(false);
     setTaskModalOpen(false);
   }
 
@@ -168,6 +188,8 @@ export function TasksPage() {
     setRemBillId('');
     setRemAttachment(null);
     setStagedRemAttachments([]);
+    setRemAnalysis(null);
+    setAnalyzingRemFile(false);
     setRemError(null);
     setRemModalOpen(true);
   }
@@ -177,6 +199,8 @@ export function TasksPage() {
       void deleteAttachmentRecord(path);
     }
     setStagedRemAttachments([]);
+    setRemAnalysis(null);
+    setAnalyzingRemFile(false);
     setRemModalOpen(false);
   }
 
@@ -902,6 +926,13 @@ export function TasksPage() {
                         setStagedTaskAttachments((prev) => [...prev, uploaded.attachment_path!]);
                       }
                       setTaskAttachment(uploaded);
+                      setAnalyzingTaskFile(true);
+                      try {
+                        const analysis = await analyzeUploadedFile(file);
+                        setTaskAnalysis(analysis);
+                      } finally {
+                        setAnalyzingTaskFile(false);
+                      }
                     } catch (err) {
                       setTaskError((err as Error).message);
                     }
@@ -909,7 +940,20 @@ export function TasksPage() {
                   onOpenFile={taskAttachment ? () => openAttachment(taskAttachment) : undefined}
                   onRemoveFile={async () => {
                     setTaskAttachment(null);
+                    setTaskAnalysis(null);
                   }}
+                />
+
+                <FileAnalysisPanel
+                  analyzing={analyzingTaskFile}
+                  analysis={taskAnalysis}
+                  applyLabel="Auto-Fill Task Fields"
+                  onApplyToForm={(analysis) => {
+                    if (analysis.suggestedTitle) setTaskTitle((prev) => prev || analysis.suggestedTitle!);
+                    if (analysis.summary) setTaskDesc((prev) => prev || analysis.summary);
+                    pushToast({ kind: 'success', title: 'Auto-filled task from file analysis' });
+                  }}
+                  onDismiss={() => setTaskAnalysis(null)}
                 />
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-ll-border">
@@ -1046,6 +1090,13 @@ export function TasksPage() {
                         setStagedRemAttachments((prev) => [...prev, uploaded.attachment_path!]);
                       }
                       setRemAttachment(uploaded);
+                      setAnalyzingRemFile(true);
+                      try {
+                        const analysis = await analyzeUploadedFile(file);
+                        setRemAnalysis(analysis);
+                      } finally {
+                        setAnalyzingRemFile(false);
+                      }
                     } catch (err) {
                       setRemError((err as Error).message);
                     }
@@ -1053,7 +1104,20 @@ export function TasksPage() {
                   onOpenFile={remAttachment ? () => openAttachment(remAttachment) : undefined}
                   onRemoveFile={async () => {
                     setRemAttachment(null);
+                    setRemAnalysis(null);
                   }}
+                />
+
+                <FileAnalysisPanel
+                  analyzing={analyzingRemFile}
+                  analysis={remAnalysis}
+                  applyLabel="Auto-Fill Reminder Fields"
+                  onApplyToForm={(analysis) => {
+                    if (analysis.suggestedTitle) setRemTitle((prev) => prev || analysis.suggestedTitle!);
+                    if (analysis.summary) setRemDesc((prev) => prev || analysis.summary);
+                    pushToast({ kind: 'success', title: 'Auto-filled reminder from file analysis' });
+                  }}
+                  onDismiss={() => setRemAnalysis(null)}
                 />
 
                 <div className="flex justify-end gap-2 pt-3 border-t border-ll-border">

@@ -170,3 +170,18 @@ export interface WorkspaceExport {
   notification_log: NotificationLog[];
   file_attachments?: FileAttachmentRecord[];
 }
+
+export interface FileAnalysisResult {
+  fileName: string;
+  mimeType: string;
+  extractedText: string;
+  summary: string;
+  documentType: 'bill' | 'receipt' | 'statement' | 'task' | 'note' | 'other';
+  suggestedTitle?: string | null;
+  suggestedCategory?: string | null;
+  suggestedAmount?: number | null;
+  suggestedBillDate?: string | null;
+  suggestedDueDate?: string | null;
+  keyPoints: string[];
+  source: 'ai' | 'local';
+}
