@@ -13,15 +13,32 @@
    supabase functions deploy mark-reminder-sent
    ```
 
-## 2. Frontend Hosting (Vercel or Netlify)
-Both `vercel.json` and `netlify.toml` are included with SPA fallback rewrites (`/* -> /index.html`).
+## 2. Frontend & API Hosting (Vercel)
+`vercel.json` is preconfigured for Vite (`npm run build`, output `dist`), SPA routing (`/((?!api/).*) -> /index.html`), and serverless routes under `api/`:
+- `GET /api/health`
+- `POST /api/ai/chat` (authenticates the signed-in user's Supabase JWT and enforces RLS)
+- `POST /api/automation/reminder-created`
 
-### Required Frontend Environment Variables
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_ANON_KEY`
+### Required Vercel Environment Variables (Frontend — Browser-safe)
+- `VITE_SUPABASE_URL` — e.g. `https://rrfmmiersluacafenpex.supabase.co`
+- `VITE_SUPABASE_PUBLISHABLE_KEY` — your `sb_publishable_...` key (or `VITE_SUPABASE_ANON_KEY`)
 - `VITE_APP_NAME=LifeLoop AI`
 
+### Optional Vercel Environment Variables (Server-side API Routes)
+- `GEMINI_API_KEY` — enables Vercel `/api/ai/chat` fallback when the Supabase `ai-assistant` Edge Function is unavailable
+- `GEMINI_MODEL` — defaults to `gemini-3.5-flash`
+- `MAKE_WEBHOOK_URL` — enables Make.com webhook delivery from `/api/automation/reminder-created`
+- `MAKE_SHARED_SECRET` — signs webhook payloads with `X-LifeLoop-Signature`
+
 > **Security Rule:** Never expose `GEMINI_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, or `MAKE_SHARED_SECRET` in frontend `VITE_*` variables.
+
+### Supabase Auth Redirect URLs for Vercel
+In Supabase Dashboard → **Authentication** → **URL Configuration**:
+1. Set **Site URL** to your production Vercel domain (`https://your-app.vercel.app`).
+2. Add **Redirect URLs**:
+   - `https://your-app.vercel.app/**`
+   - `https://*-your-scope.vercel.app/**` (optional, for Vercel preview deployments)
+   - `http://localhost:5173/**`
 
 ### Deploy to Vercel
 ```bash
@@ -30,6 +47,7 @@ vercel --prod
 ```
 
 ### Deploy to Netlify
+`netlify.toml` is included with SPA fallback rewrites (`/* -> /index.html`).
 ```bash
 npm run build
 netlify deploy --prod --dir=dist

@@ -203,9 +203,13 @@ async function apiJson<T>(url: string, options?: RequestInit): Promise<T> {
       ...(options?.headers ?? {}),
     },
   });
+  const contentType = res.headers.get('content-type') ?? '';
   if (!res.ok) {
-    const payload = await res.json().catch(() => ({}));
+    const payload = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
     throw new Error((payload as { error?: string }).error || `Request failed (${res.status})`);
+  }
+  if (!contentType.includes('application/json')) {
+    throw new Error(`Unexpected response format (${res.status})`);
   }
   return (await res.json()) as T;
 }
@@ -218,19 +222,31 @@ export async function fetchIntegrationHealth(): Promise<IntegrationHealth> {
   try {
     return await apiJson<IntegrationHealth>('/api/health');
   } catch {
+    const isLocalHost =
+      typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
     return {
       supabase: isSupabaseConfigured
         ? { status: 'connected', mode: 'full', detail: 'Supabase client configured' }
         : {
             status: 'not_configured',
             mode: 'demo',
-            detail: 'Running in browser-persisted Demo Mode (local API proxy offline)',
+            detail: isLocalHost
+              ? 'Running in browser-persisted Demo Mode (local API proxy offline)'
+              : 'Running in browser-persisted Demo Mode',
           },
-      gemini: {
-        status: 'error',
-        model: 'gemini-3.5-flash',
-        detail: 'Local AI proxy server unreachable on port 8787',
-      },
+      gemini: isSupabaseConfigured
+        ? {
+            status: 'not_configured',
+            model: 'gemini-3.5-flash',
+            detail: 'Uses Supabase Edge Function (set GEMINI_API_KEY in Vercel for fallback)',
+          }
+        : {
+            status: 'error',
+            model: 'gemini-3.5-flash',
+            detail: isLocalHost
+              ? 'Local AI proxy server unreachable on port 8787'
+              : 'AI API endpoint unreachable',
+          },
       make: {
         status: 'not_configured',
         detail: 'Make.com webhook not configured',
@@ -760,7 +776,25 @@ export async function sendAssistantMessage(params: {
     if (!error && data) {
       return data;
     }
-    // If Edge Function isn't deployed yet on cloud project, surface clear message rather than silent demo fallback
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (token) {
+      try {
+        return await apiJson<{ reply: string; actions: AIProposedAction[] }>('/api/ai/chat', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: JSON.stringify(params),
+        });
+      } catch (proxyError) {
+        throw new Error(
+          proxyError instanceof Error
+            ? proxyError.message
+            : error?.message || 'AI Assistant unavailable.',
+        );
+      }
+    }
+
     throw new Error(error?.message || 'AI Assistant Edge Function unavailable.');
   }
 

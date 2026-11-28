@@ -33,13 +33,13 @@ const createTaskArgs = z.object({
   description: z.string().trim().max(1000).optional(),
   priority: z.enum(['low', 'medium', 'high']).default('medium'),
   category: z.string().trim().max(60).default('Personal'),
-  due_at: z.string().datetime().optional(),
+  due_at: z.string().datetime({ offset: true }).optional(),
 });
 
 const createReminderArgs = z.object({
   title: z.string().trim().min(1).max(240),
   description: z.string().trim().max(1000).optional(),
-  remind_at: z.string().datetime(),
+  remind_at: z.string().datetime({ offset: true }),
   recurrence: z.enum(['none', 'daily', 'weekly', 'monthly']).default('none'),
 });
 
@@ -148,7 +148,8 @@ Deno.serve(async (req) => {
   try {
     const geminiKey = Deno.env.get('GEMINI_API_KEY');
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
-    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
+    const supabaseAnonKey =
+      Deno.env.get('SUPABASE_ANON_KEY') ?? Deno.env.get('SUPABASE_PUBLISHABLE_KEY');
     if (!geminiKey || !supabaseUrl || !supabaseAnonKey) {
       return new Response(JSON.stringify({ error: 'Server environment is not configured.' }), {
         status: 500,
@@ -222,12 +223,20 @@ Deno.serve(async (req) => {
     }));
     contents.push({ role: 'user', parts: [{ text: parsed.data.message }] });
 
-    const callGemini = async (payloadContents: Array<Record<string, unknown>>) => {
+    const fallbackModels = Array.from(
+      new Set([GEMINI_MODEL, 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']),
+    );
+    let activeModel = GEMINI_MODEL;
+
+    const callGeminiWithModel = async (
+      targetModel: string,
+      payloadContents: Array<Record<string, unknown>>,
+    ) => {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 18_000);
       try {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`,
           {
             method: 'POST',
             headers: {
@@ -244,12 +253,32 @@ Deno.serve(async (req) => {
           },
         );
         if (!res.ok) {
-          throw new Error(`Gemini upstream error (${res.status})`);
+          const err = new Error(`Gemini upstream error (${res.status})`) as Error & { status?: number };
+          err.status = res.status;
+          throw err;
         }
         return await res.json();
       } finally {
         clearTimeout(timeout);
       }
+    };
+
+    const callGemini = async (payloadContents: Array<Record<string, unknown>>) => {
+      const candidates = [activeModel, ...fallbackModels.filter((m) => m !== activeModel)];
+      let lastErr: unknown;
+      for (const model of candidates) {
+        try {
+          const data = await callGeminiWithModel(model, payloadContents);
+          activeModel = model;
+          return data;
+        } catch (err) {
+          lastErr = err;
+          const status = (err as { status?: number })?.status;
+          if (status === 404 || status === 429 || status === 503) continue;
+          throw err;
+        }
+      }
+      throw lastErr instanceof Error ? lastErr : new Error('Gemini model unavailable.');
     };
 
     const firstResp = await callGemini(contents);
