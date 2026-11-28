@@ -123,12 +123,23 @@ export interface NotificationLog {
 
 export interface AIProposedAction {
   id: string;
-  tool: 'create_task' | 'create_reminder' | 'add_shopping_items' | 'list_pending_tasks' | 'summarize_upcoming_activities';
+  tool:
+    | 'create_task'
+    | 'complete_task'
+    | 'create_reminder'
+    | 'add_shopping_items'
+    | 'mark_shopping_purchased'
+    | 'create_bill'
+    | 'mark_bill_paid'
+    | 'list_pending_tasks'
+    | 'list_unpaid_bills'
+    | 'list_uploaded_files'
+    | 'summarize_upcoming_activities';
   summary: string;
   executed: boolean;
   undone?: boolean;
   createdIds?: string[];
-  entityType?: 'task' | 'reminder' | 'shopping';
+  entityType?: 'task' | 'reminder' | 'shopping' | 'bill';
   details?: Record<string, unknown>;
 }
 

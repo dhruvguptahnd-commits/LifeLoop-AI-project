@@ -912,14 +912,6 @@ export async function sendAssistantMessage(params: {
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
 }): Promise<{ reply: string; actions: AIProposedAction[] }> {
   if (isSupabaseConfigured && supabase) {
-    const { data, error } = await supabase.functions.invoke<{ reply: string; actions: AIProposedAction[] }>(
-      'ai-assistant',
-      { body: { message: params.message, history: params.history } },
-    );
-    if (!error && data) {
-      return data;
-    }
-
     const { data: sessionData } = await supabase.auth.getSession();
     const token = sessionData.session?.access_token;
     if (token) {
@@ -930,6 +922,13 @@ export async function sendAssistantMessage(params: {
           body: JSON.stringify(params),
         });
       } catch (proxyError) {
+        const { data, error } = await supabase.functions.invoke<{ reply: string; actions: AIProposedAction[] }>(
+          'ai-assistant',
+          { body: { message: params.message, history: params.history } },
+        );
+        if (!error && data) {
+          return data;
+        }
         const edgeMsg = error?.message;
         const proxyMsg = proxyError instanceof Error ? proxyError.message : '';
         throw new Error(
@@ -940,7 +939,15 @@ export async function sendAssistantMessage(params: {
       }
     }
 
-    throw new Error(error?.message || 'AI Assistant Edge Function unavailable.');
+    const { data, error } = await supabase.functions.invoke<{ reply: string; actions: AIProposedAction[] }>(
+      'ai-assistant',
+      { body: { message: params.message, history: params.history } },
+    );
+    if (!error && data) {
+      return data;
+    }
+
+    throw new Error(error?.message || 'AI Assistant unavailable.');
   }
 
   return await apiJson<{ reply: string; actions: AIProposedAction[] }>('/api/ai/chat', {
@@ -955,6 +962,7 @@ export async function undoAssistantAction(action: AIProposedAction): Promise<voi
     if (action.entityType === 'task') await deleteTask(id);
     if (action.entityType === 'reminder') await deleteReminder(id);
     if (action.entityType === 'shopping') await deleteShoppingItem(id);
+    if (action.entityType === 'bill') await deleteBill(id);
   }
 }
 

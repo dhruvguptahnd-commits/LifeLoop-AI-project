@@ -15,11 +15,11 @@ import type { AIProposedAction, ChatMessage } from '@/types';
 import { AiOrbAvatar } from '@/components/ui/LogoMark';
 
 const SUGGESTED_PROMPTS = [
-  'Help me plan my day.',
+  'Summarize my tasks, unpaid bills, and upcoming reminders.',
   'Remind me to pay electricity tomorrow at 9 AM.',
+  'Add an Internet bill for $55 due next Friday.',
   'Add milk and bread to my shopping list.',
-  'Show my pending tasks.',
-  'Summarize my upcoming activities.',
+  'What should I prioritize first today?',
 ];
 
 export function AssistantPage() {
@@ -279,7 +279,7 @@ export function AssistantPage() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           maxLength={1000}
-          placeholder="Ask LifeLoop AI to create a task, schedule a reminder, or add groceries..."
+          placeholder="Ask LifeLoop AI in English or Hinglish — tasks, bills, reminders, shopping, or day planning..."
           aria-label="Message LifeLoop AI"
           className="flex-1 bg-transparent px-2 py-2 text-sm text-ll-navy placeholder:text-ll-muted focus:outline-none"
         />

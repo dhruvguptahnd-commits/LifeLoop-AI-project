@@ -43,6 +43,20 @@ const addShoppingArgs = z.object({
     .max(20),
 });
 
+const createBillArgs = z.object({
+  title: z.string().trim().min(1).max(200),
+  amount: z.number().nonnegative().max(1_000_000),
+  category: z.string().trim().max(60).default('Utilities'),
+  due_date: z.string().datetime({ offset: true }).optional(),
+  bill_date: z.string().datetime({ offset: true }).optional(),
+  notes: z.string().trim().max(500).optional(),
+  paid: z.boolean().default(false),
+});
+
+const titleMatchArgs = z.object({
+  title: z.string().trim().min(1).max(200),
+});
+
 const toolDeclarations = [
   {
     name: 'create_task',
@@ -104,7 +118,70 @@ const toolDeclarations = [
   {
     name: 'summarize_upcoming_activities',
     description:
-      'Fetch pending tasks, upcoming reminders, shopping list items, and unpaid bills to summarize or help plan the day.',
+      'Fetch pending tasks, upcoming reminders, shopping list items, unpaid bills, and recent uploaded documents to summarize or plan the day.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'complete_task',
+    description: 'Mark an existing pending task as completed by matching its title.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING', description: 'Task title or partial title to mark completed' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'create_bill',
+    description: 'Create a new bill or expense entry for the user.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING', description: 'Bill name or vendor' },
+        amount: { type: 'NUMBER', description: 'Bill amount' },
+        category: {
+          type: 'STRING',
+          description: 'Housing, Utilities, Internet & Phone, Cloud & Subscriptions, Transport, Education, or Other',
+        },
+        due_date: { type: 'STRING', description: 'Optional ISO-8601 due date' },
+        bill_date: { type: 'STRING', description: 'Optional ISO-8601 bill date' },
+        notes: { type: 'STRING', description: 'Optional notes' },
+        paid: { type: 'BOOLEAN', description: 'Whether already paid (default false)' },
+      },
+      required: ['title', 'amount'],
+    },
+  },
+  {
+    name: 'mark_bill_paid',
+    description: 'Mark an unpaid bill as paid by matching its title.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING', description: 'Bill title or partial title to mark as paid' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'list_unpaid_bills',
+    description: 'List all unpaid bills and calculate the total unpaid balance.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'mark_shopping_purchased',
+    description: 'Mark a shopping list item as purchased by matching its name.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING', description: 'Shopping item name to mark purchased' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'list_uploaded_files',
+    description: 'List recently uploaded bill reports, receipts, task files, and documents.',
     parameters: { type: 'OBJECT', properties: {} },
   },
 ];
@@ -239,12 +316,16 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const systemPrompt = [
-      `You are LifeLoop AI, an organized, concise personal life assistant for ${profileName}.`,
+      `You are LifeLoop AI, an accurate, knowledgeable, and proactive personal life & finance assistant for ${profileName}.`,
       `Current UTC time: ${nowIso}. User timezone: ${tz}. User local time: ${localNow}.`,
-      `Convert relative phrases like "tomorrow at 9 AM" into exact ISO-8601 UTC timestamps (ending in Z) using the user's local timezone (${tz}).`,
-      `Every reminder remind_at MUST be strictly in the future relative to ${nowIso}.`,
-      `If a reminder request is missing a specific date or time or is ambiguous, ask a brief clarifying question instead of calling create_reminder.`,
-      `Never state an action was saved before the tool output returns ok: true.`,
+      `Language: Understand English, Hindi, and Hinglish naturally; respond in the same language/tone the user uses.`,
+      `Workspace accuracy rules:`,
+      `- ALWAYS call summarize_upcoming_activities, list_pending_tasks, list_unpaid_bills, or list_uploaded_files before answering questions about the user's tasks, bills, reminders, shopping list, or uploaded files. Never guess or invent items.`,
+      `- You can call MULTIPLE tools in one turn when the user asks for multiple actions (e.g. adding a shopping item AND creating a reminder).`,
+      `- Convert relative phrases like "tomorrow at 9 AM" or "kal subah 9 baje" into exact ISO-8601 UTC timestamps (ending in Z) using the user's local timezone (${tz}).`,
+      `- Every reminder remind_at MUST be strictly in the future relative to ${nowIso}. If a reminder is missing a specific date/time, ask a brief clarifying question instead of calling create_reminder.`,
+      `- Never claim an action was saved before the tool output returns ok: true.`,
+      `- Give clear, structured, helpful answers (priorities, bill totals, next steps).`,
     ].join('\n');
 
     const contents: Array<Record<string, unknown>> = (parsed.data.history ?? []).slice(-10).map((item) => ({
@@ -253,9 +334,9 @@ export async function POST(request: Request): Promise<Response> {
     }));
     contents.push({ role: 'user', parts: [{ text: parsed.data.message }] });
 
-    const primaryModel = process.env.GEMINI_FAST_MODEL?.trim() || process.env.GEMINI_MODEL?.trim() || 'gemini-3.1-flash-lite';
+    const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
     const fallbackModels = Array.from(
-      new Set([primaryModel, 'gemini-flash-lite-latest', 'gemini-3.5-flash']),
+      new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']),
     );
     let activeModel = primaryModel;
 
@@ -264,7 +345,7 @@ export async function POST(request: Request): Promise<Response> {
       payloadContents: Array<Record<string, unknown>>,
     ) => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 12_000);
+      const timeout = setTimeout(() => controller.abort(), 14_000);
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`,
@@ -278,7 +359,7 @@ export async function POST(request: Request): Promise<Response> {
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents: payloadContents,
               tools: [{ functionDeclarations: toolDeclarations }],
-              generationConfig: { temperature: 0.2, maxOutputTokens: 650 },
+              generationConfig: { temperature: 0.15, maxOutputTokens: 900 },
             }),
             signal: controller.signal,
           },
@@ -333,213 +414,369 @@ export async function POST(request: Request): Promise<Response> {
 
     const firstResp = await callGemini(contents);
     const modelParts = firstResp.candidates?.[0]?.content?.parts ?? [];
-    const fnCallPart = modelParts.find((part) => part.functionCall);
+    const fnCallParts = modelParts.filter((part) => part.functionCall);
     const actions: Array<Record<string, unknown>> = [];
 
-    if (fnCallPart?.functionCall) {
-      const fnName = fnCallPart.functionCall.name;
-      const rawArgs = fnCallPart.functionCall.args ?? {};
-      let toolResult: Record<string, unknown> = { ok: false, error: 'Unsupported tool.' };
+    if (fnCallParts.length > 0) {
+      const executeToolCall = async (fnName: string, rawArgs: Record<string, unknown>) => {
+        let toolResult: Record<string, unknown> = { ok: false, error: 'Unsupported tool.' };
 
-      if (!sbCtx) {
-        toolResult = {
-          ok: false,
-          error: 'Supabase is not connected on this deployment; switch to signed-in mode to persist database changes.',
-        };
-      } else if (fnName === 'create_task') {
-        const valid = createTaskArgs.safeParse(rawArgs);
-        if (!valid.success) {
-          toolResult = { ok: false, error: 'Invalid task parameters.' };
-        } else {
-          const created = await supabaseRest<Array<{ id: string; title: string }>>(sbCtx, 'tasks', {
-            method: 'POST',
-            headers: { Prefer: 'return=representation' },
-            body: JSON.stringify({ ...valid.data, user_id: sbCtx.userId, status: 'pending' }),
-          });
-          const row = created[0];
-          if (row) {
-            toolResult = { ok: true, task: row };
-            actions.push({
-              id: crypto.randomUUID(),
-              tool: 'create_task',
-              summary: `Created task "${row.title}"`,
-              executed: true,
-              entityType: 'task',
-              createdIds: [row.id],
-              details: row,
+        if (!sbCtx) {
+          toolResult = {
+            ok: false,
+            error: 'Supabase is not connected on this deployment; switch to signed-in mode to persist database changes.',
+          };
+        } else if (fnName === 'create_task') {
+          const valid = createTaskArgs.safeParse(rawArgs);
+          if (!valid.success) {
+            toolResult = { ok: false, error: 'Invalid task parameters.' };
+          } else {
+            const created = await supabaseRest<Array<{ id: string; title: string }>>(sbCtx, 'tasks', {
+              method: 'POST',
+              headers: { Prefer: 'return=representation' },
+              body: JSON.stringify({ ...valid.data, user_id: sbCtx.userId, status: 'pending' }),
             });
-          }
-        }
-      } else if (fnName === 'create_reminder') {
-        const valid = createReminderArgs.safeParse(rawArgs);
-        if (!valid.success) {
-          toolResult = { ok: false, error: 'Missing or invalid reminder date/time.' };
-        } else if (new Date(valid.data.remind_at).getTime() <= Date.now()) {
-          toolResult = { ok: false, error: 'Reminder time must be strictly in the future.' };
-        } else {
-          const created = await supabaseRest<
-            Array<{
-              id: string;
-              title: string;
-              description?: string | null;
-              remind_at: string;
-              recurrence: string;
-            }>
-          >(sbCtx, 'reminders', {
-            method: 'POST',
-            headers: { Prefer: 'return=representation' },
-            body: JSON.stringify({ ...valid.data, user_id: sbCtx.userId, status: 'upcoming' }),
-          });
-          const row = created[0];
-          if (row) {
-            const profiles = await profilePromise;
-            if (profiles[0]?.display_name) profileName = profiles[0].display_name;
-            if (profiles[0]?.notification_prefs?.emailMake === false) emailMakeEnabled = false;
-            if (profiles[0]?.notification_prefs?.makeWebhookUrl) {
-              profileMakeUrl = profiles[0].notification_prefs.makeWebhookUrl;
-            }
-            const safeProfileHook =
-              /^https:\/\/hook(?:\.[a-z0-9-]+)?\.(?:make|integromat)\.com\/[A-Za-z0-9_-]{8,}$/i.test(
-                profileMakeUrl,
-              )
-                ? profileMakeUrl
-                : '';
-            const makeUrl = process.env.MAKE_WEBHOOK_URL?.trim() || safeProfileHook;
-            if (makeUrl && emailMakeEnabled) {
-              const eventBody = JSON.stringify({
-                event: 'reminder.created',
-                reminder_id: row.id,
-                user_id: sbCtx.userId,
-                user_email: sbCtx.userEmail,
-                user_name: profileName,
-                timezone: tz,
-                title: row.title,
-                description: row.description ?? '',
-                remind_at: row.remind_at,
-                recurrence: row.recurrence,
-                is_test: false,
-                sent_at: new Date().toISOString(),
+            const row = created[0];
+            if (row) {
+              toolResult = { ok: true, task: row };
+              actions.push({
+                id: crypto.randomUUID(),
+                tool: 'create_task',
+                summary: `Created task "${row.title}"`,
+                executed: true,
+                entityType: 'task',
+                createdIds: [row.id],
+                details: row,
               });
-              const secret = process.env.MAKE_SHARED_SECRET?.trim() ?? '';
-              const hookHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-              if (secret) {
-                hookHeaders['X-LifeLoop-Signature'] = crypto
-                  .createHmac('sha256', secret)
-                  .update(eventBody)
-                  .digest('hex');
-              }
-              try {
-                const hookRes = await fetch(makeUrl, { method: 'POST', headers: hookHeaders, body: eventBody });
-                await supabaseRest(sbCtx, 'notification_log', {
-                  method: 'POST',
-                  headers: { Prefer: 'return=minimal' },
-                  body: JSON.stringify({
-                    user_id: sbCtx.userId,
-                    reminder_id: row.id,
-                    channel: 'make_webhook',
-                    status: hookRes.ok ? 'sent' : 'failed',
-                    message: hookRes.ok
-                      ? `Email automation triggered via Make.com for "${row.title}"`
-                      : `Make.com returned HTTP ${hookRes.status} for "${row.title}"`,
-                    error: hookRes.ok ? null : `HTTP ${hookRes.status}`,
-                  }),
-                }).catch(() => {});
-              } catch {
-                // Non-blocking webhook error
-              }
             }
+          }
+        } else if (fnName === 'complete_task') {
+          const valid = titleMatchArgs.safeParse(rawArgs);
+          if (!valid.success) {
+            toolResult = { ok: false, error: 'Task title is required.' };
+          } else {
+            const matches = await supabaseRest<Array<{ id: string; title: string }>>(
+              sbCtx,
+              `tasks?user_id=eq.${encodeURIComponent(sbCtx.userId)}&status=eq.pending&title=ilike.*${encodeURIComponent(valid.data.title)}*&select=id,title&limit=1`,
+            );
+            const target = matches[0];
+            if (!target) {
+              toolResult = { ok: false, error: `No pending task matching "${valid.data.title}" found.` };
+            } else {
+              await supabaseRest(sbCtx, `tasks?id=eq.${encodeURIComponent(target.id)}`, {
+                method: 'PATCH',
+                headers: { Prefer: 'return=minimal' },
+                body: JSON.stringify({ status: 'completed', completed_at: new Date().toISOString() }),
+              });
+              toolResult = { ok: true, completedTask: target };
+              actions.push({
+                id: crypto.randomUUID(),
+                tool: 'complete_task',
+                summary: `Completed task "${target.title}"`,
+                executed: true,
+                details: target,
+              });
+            }
+          }
+        } else if (fnName === 'create_reminder') {
+          const valid = createReminderArgs.safeParse(rawArgs);
+          if (!valid.success) {
+            toolResult = { ok: false, error: 'Missing or invalid reminder date/time.' };
+          } else if (new Date(valid.data.remind_at).getTime() <= Date.now()) {
+            toolResult = { ok: false, error: 'Reminder time must be strictly in the future.' };
+          } else {
+            const created = await supabaseRest<
+              Array<{
+                id: string;
+                title: string;
+                description?: string | null;
+                remind_at: string;
+                recurrence: string;
+              }>
+            >(sbCtx, 'reminders', {
+              method: 'POST',
+              headers: { Prefer: 'return=representation' },
+              body: JSON.stringify({ ...valid.data, user_id: sbCtx.userId, status: 'upcoming' }),
+            });
+            const row = created[0];
+            if (row) {
+              const profiles = await profilePromise;
+              if (profiles[0]?.display_name) profileName = profiles[0].display_name;
+              if (profiles[0]?.notification_prefs?.emailMake === false) emailMakeEnabled = false;
+              if (profiles[0]?.notification_prefs?.makeWebhookUrl) {
+                profileMakeUrl = profiles[0].notification_prefs.makeWebhookUrl;
+              }
+              const safeProfileHook =
+                /^https:\/\/hook(?:\.[a-z0-9-]+)?\.(?:make|integromat)\.com\/[A-Za-z0-9_-]{8,}$/i.test(
+                  profileMakeUrl,
+                )
+                  ? profileMakeUrl
+                  : '';
+              const makeUrl = process.env.MAKE_WEBHOOK_URL?.trim() || safeProfileHook;
+              if (makeUrl && emailMakeEnabled) {
+                const eventBody = JSON.stringify({
+                  event: 'reminder.created',
+                  reminder_id: row.id,
+                  user_id: sbCtx.userId,
+                  user_email: sbCtx.userEmail,
+                  user_name: profileName,
+                  timezone: tz,
+                  title: row.title,
+                  description: row.description ?? '',
+                  remind_at: row.remind_at,
+                  recurrence: row.recurrence,
+                  is_test: false,
+                  sent_at: new Date().toISOString(),
+                });
+                const secret = process.env.MAKE_SHARED_SECRET?.trim() ?? '';
+                const hookHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+                if (secret) {
+                  hookHeaders['X-LifeLoop-Signature'] = crypto
+                    .createHmac('sha256', secret)
+                    .update(eventBody)
+                    .digest('hex');
+                }
+                try {
+                  const hookRes = await fetch(makeUrl, { method: 'POST', headers: hookHeaders, body: eventBody });
+                  await supabaseRest(sbCtx, 'notification_log', {
+                    method: 'POST',
+                    headers: { Prefer: 'return=minimal' },
+                    body: JSON.stringify({
+                      user_id: sbCtx.userId,
+                      reminder_id: row.id,
+                      channel: 'make_webhook',
+                      status: hookRes.ok ? 'sent' : 'failed',
+                      message: hookRes.ok
+                        ? `Email automation triggered via Make.com for "${row.title}"`
+                        : `Make.com returned HTTP ${hookRes.status} for "${row.title}"`,
+                      error: hookRes.ok ? null : `HTTP ${hookRes.status}`,
+                    }),
+                  }).catch(() => {});
+                } catch {
+                  // Non-blocking webhook error
+                }
+              }
 
-            toolResult = { ok: true, reminder: row };
+              toolResult = { ok: true, reminder: row };
+              actions.push({
+                id: crypto.randomUUID(),
+                tool: 'create_reminder',
+                summary: `Scheduled reminder "${row.title}"`,
+                executed: true,
+                entityType: 'reminder',
+                createdIds: [row.id],
+                details: row,
+              });
+            }
+          }
+        } else if (fnName === 'add_shopping_items') {
+          const valid = addShoppingArgs.safeParse(rawArgs);
+          if (!valid.success) {
+            toolResult = { ok: false, error: 'Invalid shopping items payload.' };
+          } else {
+            const rows = valid.data.items.map((item) => ({
+              user_id: sbCtx.userId,
+              name: item.name,
+              quantity: item.quantity,
+              category: item.category,
+              is_purchased: false,
+            }));
+            const created = await supabaseRest<Array<{ id: string }>>(sbCtx, 'shopping_items', {
+              method: 'POST',
+              headers: { Prefer: 'return=representation' },
+              body: JSON.stringify(rows),
+            });
+            toolResult = { ok: true, items: created };
             actions.push({
               id: crypto.randomUUID(),
-              tool: 'create_reminder',
-              summary: `Scheduled reminder "${row.title}"`,
+              tool: 'add_shopping_items',
+              summary: `Added ${created.length} shopping item(s)`,
               executed: true,
-              entityType: 'reminder',
-              createdIds: [row.id],
-              details: row,
+              entityType: 'shopping',
+              createdIds: created.map((d) => d.id),
+              details: { items: created },
             });
           }
-        }
-      } else if (fnName === 'add_shopping_items') {
-        const valid = addShoppingArgs.safeParse(rawArgs);
-        if (!valid.success) {
-          toolResult = { ok: false, error: 'Invalid shopping items payload.' };
-        } else {
-          const rows = valid.data.items.map((item) => ({
-            user_id: sbCtx.userId,
-            name: item.name,
-            quantity: item.quantity,
-            category: item.category,
-            is_purchased: false,
-          }));
-          const created = await supabaseRest<Array<{ id: string }>>(sbCtx, 'shopping_items', {
-            method: 'POST',
-            headers: { Prefer: 'return=representation' },
-            body: JSON.stringify(rows),
-          });
-          toolResult = { ok: true, items: created };
+        } else if (fnName === 'mark_shopping_purchased') {
+          const valid = titleMatchArgs.safeParse(rawArgs);
+          if (!valid.success) {
+            toolResult = { ok: false, error: 'Item name is required.' };
+          } else {
+            const matches = await supabaseRest<Array<{ id: string; name: string }>>(
+              sbCtx,
+              `shopping_items?user_id=eq.${encodeURIComponent(sbCtx.userId)}&is_purchased=eq.false&name=ilike.*${encodeURIComponent(valid.data.title)}*&select=id,name&limit=1`,
+            );
+            const target = matches[0];
+            if (!target) {
+              toolResult = { ok: false, error: `No pending shopping item matching "${valid.data.title}" found.` };
+            } else {
+              await supabaseRest(sbCtx, `shopping_items?id=eq.${encodeURIComponent(target.id)}`, {
+                method: 'PATCH',
+                headers: { Prefer: 'return=minimal' },
+                body: JSON.stringify({ is_purchased: true, purchased_at: new Date().toISOString() }),
+              });
+              toolResult = { ok: true, purchasedItem: target };
+              actions.push({
+                id: crypto.randomUUID(),
+                tool: 'mark_shopping_purchased',
+                summary: `Marked "${target.name}" as purchased`,
+                executed: true,
+                details: target,
+              });
+            }
+          }
+        } else if (fnName === 'create_bill') {
+          const valid = createBillArgs.safeParse(rawArgs);
+          if (!valid.success) {
+            toolResult = { ok: false, error: 'Invalid bill parameters.' };
+          } else {
+            const nowStr = new Date().toISOString();
+            const defaultDue = new Date(Date.now() + 7 * 86400_000).toISOString();
+            const created = await supabaseRest<Array<{ id: string; title: string; amount: number }>>(sbCtx, 'bills', {
+              method: 'POST',
+              headers: { Prefer: 'return=representation' },
+              body: JSON.stringify({
+                user_id: sbCtx.userId,
+                title: valid.data.title,
+                amount: valid.data.amount,
+                category: valid.data.category,
+                bill_date: valid.data.bill_date || nowStr,
+                due_date: valid.data.due_date || defaultDue,
+                notes: valid.data.notes || null,
+                is_paid: valid.data.paid,
+                paid_at: valid.data.paid ? nowStr : null,
+              }),
+            });
+            const row = created[0];
+            if (row) {
+              toolResult = { ok: true, bill: row };
+              actions.push({
+                id: crypto.randomUUID(),
+                tool: 'create_bill',
+                summary: `Added bill "${row.title}" (${row.amount})`,
+                executed: true,
+                entityType: 'bill',
+                createdIds: [row.id],
+                details: row,
+              });
+            }
+          }
+        } else if (fnName === 'mark_bill_paid') {
+          const valid = titleMatchArgs.safeParse(rawArgs);
+          if (!valid.success) {
+            toolResult = { ok: false, error: 'Bill title is required.' };
+          } else {
+            const matches = await supabaseRest<Array<{ id: string; title: string; amount: number }>>(
+              sbCtx,
+              `bills?user_id=eq.${encodeURIComponent(sbCtx.userId)}&is_paid=eq.false&title=ilike.*${encodeURIComponent(valid.data.title)}*&select=id,title,amount&limit=1`,
+            );
+            const target = matches[0];
+            if (!target) {
+              toolResult = { ok: false, error: `No unpaid bill matching "${valid.data.title}" found.` };
+            } else {
+              await supabaseRest(sbCtx, `bills?id=eq.${encodeURIComponent(target.id)}`, {
+                method: 'PATCH',
+                headers: { Prefer: 'return=minimal' },
+                body: JSON.stringify({ is_paid: true, paid_at: new Date().toISOString() }),
+              });
+              toolResult = { ok: true, paidBill: target };
+              actions.push({
+                id: crypto.randomUUID(),
+                tool: 'mark_bill_paid',
+                summary: `Marked bill "${target.title}" as paid`,
+                executed: true,
+                details: target,
+              });
+            }
+          }
+        } else if (fnName === 'list_pending_tasks') {
+          const tasks = await supabaseRest<Array<Record<string, unknown>>>(
+            sbCtx,
+            `tasks?user_id=eq.${encodeURIComponent(sbCtx.userId)}&status=eq.pending&select=id,title,priority,due_at,category&order=due_at.asc.nullslast&limit=25`,
+          );
+          toolResult = { ok: true, tasks };
           actions.push({
             id: crypto.randomUUID(),
-            tool: 'add_shopping_items',
-            summary: `Added ${created.length} shopping item(s)`,
+            tool: 'list_pending_tasks',
+            summary: `Listed ${tasks.length} pending task(s)`,
             executed: true,
-            entityType: 'shopping',
-            createdIds: created.map((d) => d.id),
-            details: { items: created },
+          });
+        } else if (fnName === 'list_unpaid_bills') {
+          const bills = await supabaseRest<Array<{ id: string; title: string; amount: number; due_date: string; category: string }>>(
+            sbCtx,
+            `bills?user_id=eq.${encodeURIComponent(sbCtx.userId)}&is_paid=eq.false&select=id,title,amount,due_date,category&order=due_date.asc&limit=25`,
+          );
+          const totalUnpaid = bills.reduce((sum, b) => sum + Number(b.amount || 0), 0);
+          toolResult = { ok: true, unpaidBills: bills, totalUnpaid };
+          actions.push({
+            id: crypto.randomUUID(),
+            tool: 'list_unpaid_bills',
+            summary: `Checked ${bills.length} unpaid bill(s)`,
+            executed: true,
+          });
+        } else if (fnName === 'list_uploaded_files') {
+          const files = await supabaseRest<Array<Record<string, unknown>>>(
+            sbCtx,
+            `file_attachments?user_id=eq.${encodeURIComponent(sbCtx.userId)}&select=id,entity_type,file_name,mime_type,file_size,created_at&order=created_at.desc&limit=20`,
+          );
+          toolResult = { ok: true, files };
+          actions.push({
+            id: crypto.randomUUID(),
+            tool: 'list_uploaded_files',
+            summary: `Checked ${files.length} uploaded file(s)`,
+            executed: true,
+          });
+        } else if (fnName === 'summarize_upcoming_activities') {
+          const uid = encodeURIComponent(sbCtx.userId);
+          const [pendingTasks, upcomingReminders, shoppingRemaining, unpaidBills, recentFiles] = await Promise.all([
+            supabaseRest<Array<Record<string, unknown>>>(
+              sbCtx,
+              `tasks?user_id=eq.${uid}&status=eq.pending&select=title,priority,due_at,category&limit=15`,
+            ),
+            supabaseRest<Array<Record<string, unknown>>>(
+              sbCtx,
+              `reminders?user_id=eq.${uid}&status=neq.sent&select=title,remind_at,status&limit=15`,
+            ),
+            supabaseRest<Array<Record<string, unknown>>>(
+              sbCtx,
+              `shopping_items?user_id=eq.${uid}&is_purchased=eq.false&select=name,quantity,category&limit=15`,
+            ),
+            supabaseRest<Array<Record<string, unknown>>>(
+              sbCtx,
+              `bills?user_id=eq.${uid}&is_paid=eq.false&select=title,amount,due_date,category&limit=15`,
+            ),
+            supabaseRest<Array<Record<string, unknown>>>(
+              sbCtx,
+              `file_attachments?user_id=eq.${uid}&select=file_name,entity_type,created_at&order=created_at.desc&limit=8`,
+            ).catch(() => []),
+          ]);
+          toolResult = {
+            ok: true,
+            pendingTasks,
+            upcomingReminders,
+            shoppingRemaining,
+            unpaidBills,
+            recentFiles,
+          };
+          actions.push({
+            id: crypto.randomUUID(),
+            tool: 'summarize_upcoming_activities',
+            summary: 'Summarized workspace tasks, bills, reminders & files',
+            executed: true,
           });
         }
-      } else if (fnName === 'list_pending_tasks') {
-        const tasks = await supabaseRest<Array<Record<string, unknown>>>(
-          sbCtx,
-          `tasks?user_id=eq.${encodeURIComponent(sbCtx.userId)}&status=eq.pending&select=id,title,priority,due_at,category&order=due_at.asc.nullslast&limit=20`,
-        );
-        toolResult = { ok: true, tasks };
-        actions.push({
-          id: crypto.randomUUID(),
-          tool: 'list_pending_tasks',
-          summary: `Listed ${tasks.length} pending task(s)`,
-          executed: true,
-        });
-      } else if (fnName === 'summarize_upcoming_activities') {
-        const uid = encodeURIComponent(sbCtx.userId);
-        const [pendingTasks, upcomingReminders, shoppingRemaining, unpaidBills] = await Promise.all([
-          supabaseRest<Array<Record<string, unknown>>>(
-            sbCtx,
-            `tasks?user_id=eq.${uid}&status=eq.pending&select=title,priority,due_at&limit=15`,
-          ),
-          supabaseRest<Array<Record<string, unknown>>>(
-            sbCtx,
-            `reminders?user_id=eq.${uid}&status=neq.sent&select=title,remind_at,status&limit=15`,
-          ),
-          supabaseRest<Array<Record<string, unknown>>>(
-            sbCtx,
-            `shopping_items?user_id=eq.${uid}&is_purchased=eq.false&select=name,quantity&limit=15`,
-          ),
-          supabaseRest<Array<Record<string, unknown>>>(
-            sbCtx,
-            `bills?user_id=eq.${uid}&is_paid=eq.false&select=title,amount,due_date&limit=10`,
-          ),
-        ]);
-        toolResult = {
-          ok: true,
-          pendingTasks,
-          upcomingReminders,
-          shoppingRemaining,
-          unpaidBills,
-        };
-        actions.push({
-          id: crypto.randomUUID(),
-          tool: 'summarize_upcoming_activities',
-          summary: 'Summarized upcoming schedule & priorities',
-          executed: true,
-        });
-      }
+
+        return { functionResponse: { name: fnName, response: toolResult } };
+      };
+
+      const fnResponseParts = await Promise.all(
+        fnCallParts.map((part) => executeToolCall(part.functionCall!.name, part.functionCall!.args ?? {})),
+      );
 
       const secondContents = [
         ...contents,
         { role: 'model', parts: modelParts },
-        { role: 'user', parts: [{ functionResponse: { name: fnName, response: toolResult } }] },
+        { role: 'user', parts: fnResponseParts },
       ];
       const secondResp = await callGemini(secondContents);
       const replyText =
