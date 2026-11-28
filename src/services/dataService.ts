@@ -1124,7 +1124,8 @@ export async function deleteAttachmentRecord(attachmentPath?: string | null): Pr
   if (!attachmentPath) return;
   if (attachmentPath.startsWith('db://') && isSupabaseConfigured && supabase) {
     const id = attachmentPath.slice('db://'.length);
-    await supabase.from('file_attachments').delete().eq('id', id);
+    const { error } = await supabase.from('file_attachments').delete().eq('id', id);
+    if (error) throw new Error(error.message);
     return;
   }
   if (attachmentPath.startsWith('demo://')) {
