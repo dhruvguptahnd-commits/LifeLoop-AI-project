@@ -234,7 +234,13 @@ export function LandingPage() {
 
         {/* Features Bento Grid */}
         <section id="features" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-          <div className="text-center max-w-2xl mx-auto mb-12 space-y-2">
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={{ duration: 0.45 }}
+            className="text-center max-w-2xl mx-auto mb-12 space-y-2"
+          >
             <p className="text-xs font-semibold uppercase tracking-widest text-ll-primary-accessible">
               Everything Connected
             </p>
@@ -244,10 +250,17 @@ export function LandingPage() {
             <p className="text-sm sm:text-base text-ll-muted">
               Four focused productivity modules unified by Gemini tool calling and automated reminder delivery.
             </p>
-          </div>
+          </motion.div>
 
           <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
-            <div className="md:col-span-7 ll-glass-card p-6 flex flex-col justify-between gap-4">
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.2 }}
+              transition={{ duration: 0.4 }}
+              whileHover={{ y: -4 }}
+              className="md:col-span-7 ll-glass-card p-6 flex flex-col justify-between gap-4"
+            >
               <div className="w-11 h-11 rounded-2xl bg-electric-gradient text-white flex items-center justify-center">
                 <CheckCircle2 className="w-5 h-5" />
               </div>
@@ -258,7 +271,7 @@ export function LandingPage() {
                   and prevent duplicate reminder dispatches atomically.
                 </p>
               </div>
-            </div>
+            </motion.div>
 
             <div className="md:col-span-5 ll-glass-card p-6 flex flex-col justify-between gap-4">
               <div className="w-11 h-11 rounded-2xl bg-ll-bg-2 text-ll-primary-accessible flex items-center justify-center border border-ll-border">

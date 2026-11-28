@@ -2,11 +2,25 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRight, Eye, EyeOff, Lock, Mail, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
+import { motion } from 'framer-motion';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  FileText,
+  Lock,
+  Mail,
+  Mic,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Zap,
+} from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { loginSchema } from '@/lib/validation';
-import { LogoMark } from '@/components/ui/LogoMark';
+import { AiOrbAvatar, LogoMark } from '@/components/ui/LogoMark';
 
 type LoginFormValues = {
   email: string;
@@ -117,57 +131,133 @@ export function LoginPage() {
 
   return (
     <div className="min-h-screen bg-ll-bg flex items-center justify-center p-4 sm:p-6 relative overflow-hidden">
-      <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-0">
-        <div className="absolute -top-24 -left-20 w-96 h-96 rounded-full bg-ll-primary/20 blur-3xl animate-aurora" />
-        <div className="absolute -bottom-24 -right-16 w-96 h-96 rounded-full bg-ll-electric/25 blur-3xl animate-aurora" />
+      {/* Stitch-style Ambient Wallpaper & Floating Aurora */}
+      <div aria-hidden="true" className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+        <img
+          src="/themes/electric-aurora.jpg"
+          alt=""
+          className="block dark:hidden absolute inset-0 w-full h-full object-cover opacity-60"
+        />
+        <img
+          src="/themes/midnight-cosmos.jpg"
+          alt=""
+          className="hidden dark:block absolute inset-0 w-full h-full object-cover opacity-55"
+        />
+        <div className="absolute inset-0 bg-gradient-to-br from-ll-bg/55 via-ll-bg/35 to-ll-bg-2/75" />
+        <div className="absolute -top-24 -left-20 w-96 h-96 rounded-full bg-ll-primary/25 blur-3xl animate-aurora" />
+        <div className="absolute -bottom-24 -right-16 w-96 h-96 rounded-full bg-ll-electric/30 blur-3xl animate-aurora" />
       </div>
 
-      <main className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-ll-xl overflow-hidden ll-glass-card-strong border border-ll-electric/45">
-        {/* Left Brand Panel */}
-        <section className="lg:col-span-5 bg-electric-gradient text-white p-7 sm:p-10 flex flex-col justify-between gap-8 relative overflow-hidden">
-          <div className="flex items-center gap-2.5">
-            <LogoMark className="w-10 h-10 ring-2 ring-white/40 rounded-2xl" />
-            <span className="font-display font-bold text-lg">LifeLoop AI</span>
+      <motion.main
+        initial={{ opacity: 0, y: 18, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.45, ease: 'easeOut' }}
+        className="relative z-10 w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
+      >
+        {/* Left Stitch-Inspired Bento Showcase */}
+        <section className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden">
+          <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-gradient" />
+
+          <div className="flex items-center justify-between gap-3">
+            <Link to="/" className="flex items-center gap-2.5">
+              <LogoMark className="w-10 h-10 ring-2 ring-ll-electric/35 rounded-2xl" />
+              <span className="font-display font-bold text-lg text-ll-navy">LifeLoop AI</span>
+            </Link>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-ll-bg-2 border border-ll-electric/40 text-[11px] font-semibold text-ll-primary-accessible">
+              <Zap className="w-3 h-3" />
+              Gemini AI Workspace
+            </span>
           </div>
 
           <div className="space-y-3">
-            <h1 className="font-display font-extrabold text-3xl leading-tight">
-              Your Everyday Life, Organized in One Place.
+            <h1 className="font-display font-extrabold text-3xl sm:text-4xl leading-tight text-ll-navy">
+              Your Everyday Life,{' '}
+              <span className="bg-electric-gradient bg-clip-text text-transparent">
+                Organized in One Place.
+              </span>
             </h1>
-            <p className="text-sm text-white/90 leading-relaxed">
-              Unify daily tasks, smart reminders, shopping lists, bills, and Gemini AI inside one calm, futuristic
-              workspace.
+            <p className="text-sm text-ll-muted leading-relaxed max-w-md">
+              Voice-enabled Copilot, instant PDF/PNG bill extraction, smart reminders with Make.com email sync, and
+              living bento dashboards.
             </p>
           </div>
 
-          <div className="space-y-2.5 pt-5 border-t border-white/25 text-xs font-medium">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span>Row-Level Security &amp; server-side AI proxy</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 shrink-0" />
-              <span>Natural-language action cards with Undo</span>
-            </div>
+          {/* Interactive Popular Bento Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <motion.div
+              whileHover={{ y: -3, scale: 1.01 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+              className="p-3.5 rounded-2xl bg-ll-bg-2/85 border border-ll-border flex items-center gap-3"
+            >
+              <AiOrbAvatar size="sm" />
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-ll-primary-accessible flex items-center gap-1">
+                  <Mic className="w-3 h-3" /> Voice Copilot
+                </p>
+                <p className="text-xs font-semibold text-ll-navy truncate">&ldquo;Add bill &amp; remind 9 AM&rdquo;</p>
+              </div>
+            </motion.div>
+
+            <motion.div
+              whileHover={{ y: -3, scale: 1.01 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+              className="p-3.5 rounded-2xl bg-ll-bg-2/85 border border-ll-border flex items-center gap-3"
+            >
+              <span className="w-9 h-9 rounded-xl bg-electric-gradient text-white flex items-center justify-center shrink-0">
+                <FileText className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold text-ll-muted">Smart OCR Extract</p>
+                <p className="text-xs font-mono font-bold text-ll-navy truncate">PDF / PNG · $84.50</p>
+              </div>
+            </motion.div>
+
+            <motion.div
+              whileHover={{ y: -3, scale: 1.01 }}
+              transition={{ type: 'spring', stiffness: 300, damping: 22 }}
+              className="sm:col-span-2 p-3.5 rounded-2xl bg-ll-bg-2/85 border border-ll-electric/35 flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-[var(--ll-success-bg)] text-ll-success flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-ll-navy truncate">Daily Loop Momentum</p>
+                  <p className="text-[11px] text-ll-muted truncate">Tasks, bills &amp; Make.com automation synced</p>
+                </div>
+              </div>
+              <span className="font-mono font-bold text-sm text-ll-primary-accessible shrink-0">94%</span>
+            </motion.div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 pt-4 border-t border-ll-border text-xs font-medium text-ll-muted">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-ll-primary-accessible" />
+              Row-Level Security
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-ll-primary-accessible" />
+              Server-side Gemini Proxy
+            </span>
           </div>
         </section>
 
-        {/* Right Form Panel */}
-        <section className="lg:col-span-7 p-7 sm:p-10 flex flex-col justify-center gap-6">
-          <div className="h-px w-full bg-electric-line opacity-60" />
+        {/* Right Glassmorphic Auth Card */}
+        <section className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-10 flex flex-col justify-center gap-6 border border-ll-electric/45 relative overflow-hidden">
+          <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-line" />
 
           <div className="inline-grid grid-cols-2 p-1 rounded-xl bg-ll-bg-2 border border-ll-border w-full max-w-xs">
             <span className="py-2 text-center rounded-lg ll-btn-primary text-xs font-semibold">Sign In</span>
             <Link
               to="/register"
-              className="py-2 text-center rounded-lg text-xs font-semibold text-ll-muted hover:text-ll-navy"
+              className="py-2 text-center rounded-lg text-xs font-semibold text-ll-muted hover:text-ll-navy transition-colors"
             >
               Create Account
             </Link>
           </div>
 
           <div>
-            <h2 className="font-display font-bold text-2xl text-ll-navy">Welcome back</h2>
+            <h2 className="font-display font-bold text-2xl sm:text-3xl text-ll-navy">Welcome back</h2>
             <p className="text-sm text-ll-muted mt-1">Sign in to continue to your LifeLoop workspace.</p>
           </div>
 
@@ -251,14 +341,16 @@ export function LoginPage() {
               {errors.password && <p className="text-xs text-ll-danger mt-1">{errors.password.message}</p>}
             </div>
 
-            <button
+            <motion.button
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.99 }}
               type="submit"
               disabled={isSubmitting}
               className="ll-btn-primary w-full py-3 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2"
             >
               <span>{isSubmitting ? 'Signing in...' : 'Sign In to LifeLoop'}</span>
               <ArrowRight className="w-4 h-4" />
-            </button>
+            </motion.button>
           </form>
 
           {mode === 'demo' && (
@@ -277,7 +369,7 @@ export function LoginPage() {
             </div>
           )}
         </section>
-      </main>
+      </motion.main>
     </div>
   );
 }

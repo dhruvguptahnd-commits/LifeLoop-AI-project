@@ -6,6 +6,7 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
+import { CursorSpotlight, ScrollProgressBar } from '@/components/ui/CursorSpotlight';
 import { ProtectedRoute, PublicAuthRoute } from '@/routes/ProtectedRoute';
 import { AppShell } from '@/components/layout/AppShell';
 
@@ -48,6 +49,8 @@ export function App() {
           <ThemeProvider>
             <AuthProvider>
               <ToastProvider>
+                <ScrollProgressBar />
+                <CursorSpotlight />
                 <BrowserRouter>
                   <Suspense fallback={<RouteFallback />}>
                     <Routes>
