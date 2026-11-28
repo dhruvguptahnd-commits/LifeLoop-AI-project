@@ -569,11 +569,17 @@ export function BillsPage() {
 
         {billReportFiles.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {billReportFiles.map((fileRec) => (
-              <div
-                key={fileRec.id}
-                className="flex items-center justify-between gap-2 p-3 rounded-xl bg-ll-bg-2/70 border border-ll-border"
-              >
+            <AnimatePresence>
+              {billReportFiles.map((fileRec) => (
+                <motion.div
+                  key={fileRec.id}
+                  layout
+                  initial={{ opacity: 0, scale: 0.96, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.96, y: -6 }}
+                  transition={{ duration: 0.2 }}
+                  className="flex items-center justify-between gap-2 p-3 rounded-xl bg-ll-bg-2/70 border border-ll-border"
+                >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <FileText className="w-4 h-4 text-ll-primary-accessible shrink-0" />
                   <div className="min-w-0">
@@ -637,8 +643,9 @@ export function BillsPage() {
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
-              </div>
-            ))}
+              </motion.div>
+              ))}
+            </AnimatePresence>
           </div>
         )}
       </section>

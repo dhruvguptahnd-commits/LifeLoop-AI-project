@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Minus, Plus, PlusCircle, Search, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
@@ -190,14 +190,16 @@ export function ShoppingPage() {
             />
           ) : (
             <div className="space-y-2.5">
-              {pending.map((item) => (
-                <motion.div
-                  key={item.id}
-                  layout
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-ll-bg-2/70 border border-ll-border"
-                >
+              <AnimatePresence>
+                {pending.map((item) => (
+                  <motion.div
+                    key={item.id}
+                    layout
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, x: -20, transition: { duration: 0.18 } }}
+                    className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-ll-bg-2/70 border border-ll-border"
+                  >
                   <button
                     type="button"
                     onClick={() => handleToggle(item.id, item.purchased)}
@@ -239,8 +241,9 @@ export function ShoppingPage() {
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                </motion.div>
-              ))}
+                  </motion.div>
+                ))}
+              </AnimatePresence>
             </div>
           )}
         </section>
@@ -257,14 +260,18 @@ export function ShoppingPage() {
             <p className="text-sm text-ll-muted py-6 text-center">Checked items will appear here.</p>
           ) : (
             <div className="space-y-2.5">
-              {purchased.map((item) => (
-                <motion.div
-                  key={item.id}
-                  layout
-                  className={cn(
-                    'flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-ll-bg-2/40 border border-ll-border opacity-85',
-                  )}
-                >
+              <AnimatePresence>
+                {purchased.map((item) => (
+                  <motion.div
+                    key={item.id}
+                    layout
+                    initial={{ opacity: 0, x: 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 20, transition: { duration: 0.18 } }}
+                    className={cn(
+                      'flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-ll-bg-2/40 border border-ll-border opacity-85',
+                    )}
+                  >
                   <button
                     type="button"
                     onClick={() => handleToggle(item.id, item.purchased)}
@@ -289,8 +296,9 @@ export function ShoppingPage() {
                       <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
-                </motion.div>
-              ))}
+                  </motion.div>
+                ))}
+              </AnimatePresence>
             </div>
           )}
         </section>

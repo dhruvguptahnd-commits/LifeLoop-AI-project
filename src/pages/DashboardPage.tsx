@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowRight,
   BellRing,
@@ -28,6 +28,16 @@ function getGreeting(): string {
   if (hour < 18) return 'Good afternoon';
   return 'Good evening';
 }
+
+/** Stagger variants for the bento grid sections */
+const bentoContainer = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.07 } },
+};
+const bentoItem = {
+  hidden: { opacity: 0, y: 14 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeOut' as const } },
+};
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -282,9 +292,14 @@ export function DashboardPage() {
       </section>
 
       {/* Main Bento Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <motion.div
+        className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+        variants={bentoContainer}
+        initial="hidden"
+        animate="show"
+      >
         {/* Today's Tasks */}
-        <section className="lg:col-span-7 ll-glass-card p-6 space-y-4">
+        <motion.section variants={bentoItem} className="lg:col-span-7 ll-glass-card p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="font-display font-bold text-lg text-ll-navy">Today&apos;s Tasks</h2>
@@ -312,41 +327,48 @@ export function DashboardPage() {
             />
           ) : (
             <div className="space-y-2.5">
-              {todaysTasks.map((task) => (
-                <div
-                  key={task.id}
-                  className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-ll-bg-2/70 border border-ll-border hover:border-ll-electric/60 transition-colors"
-                >
-                  <label className="flex items-center gap-3 min-w-0 cursor-pointer flex-1">
-                    <input
-                      type="checkbox"
-                      checked={task.completed}
-                      onChange={() => handleToggleTask(task.id, task.completed)}
-                      className="w-5 h-5 rounded-md border-ll-border text-ll-primary focus:ring-ll-electric cursor-pointer shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <p
-                        className={cn(
-                          'font-medium text-sm truncate',
-                          task.completed ? 'line-through text-ll-muted' : 'text-ll-navy',
-                        )}
-                      >
-                        {task.title}
-                      </p>
-                      <p className="font-mono text-xs text-ll-muted tabular-nums">
-                        {task.due_at ? formatDateTimeInTz(task.due_at, timezone, 'MMM d · h:mm a') : task.category}
-                      </p>
-                    </div>
-                  </label>
-                  <PriorityBadge priority={task.priority} />
-                </div>
-              ))}
+              <AnimatePresence>
+                {todaysTasks.map((task) => (
+                  <motion.div
+                    key={task.id}
+                    layout
+                    initial={{ opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 8 }}
+                    transition={{ duration: 0.2 }}
+                    className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-ll-bg-2/70 border border-ll-border hover:border-ll-electric/60 transition-colors"
+                  >
+                    <label className="flex items-center gap-3 min-w-0 cursor-pointer flex-1">
+                      <input
+                        type="checkbox"
+                        checked={task.completed}
+                        onChange={() => handleToggleTask(task.id, task.completed)}
+                        className="w-5 h-5 rounded-md border-ll-border text-ll-primary focus:ring-ll-electric cursor-pointer shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p
+                          className={cn(
+                            'font-medium text-sm truncate',
+                            task.completed ? 'line-through text-ll-muted' : 'text-ll-navy',
+                          )}
+                        >
+                          {task.title}
+                        </p>
+                        <p className="font-mono text-xs text-ll-muted tabular-nums">
+                          {task.due_at ? formatDateTimeInTz(task.due_at, timezone, 'MMM d · h:mm a') : task.category}
+                        </p>
+                      </div>
+                    </label>
+                    <PriorityBadge priority={task.priority} />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
             </div>
           )}
-        </section>
+        </motion.section>
 
         {/* Upcoming Reminders */}
-        <section className="lg:col-span-5 ll-glass-card p-6 space-y-4">
+        <motion.section variants={bentoItem} className="lg:col-span-5 ll-glass-card p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="font-display font-bold text-lg text-ll-navy">Upcoming Reminders</h2>
@@ -388,10 +410,10 @@ export function DashboardPage() {
               ))}
             </div>
           )}
-        </section>
+        </motion.section>
 
         {/* Shopping Preview */}
-        <section className="lg:col-span-6 ll-glass-card p-6 space-y-4">
+        <motion.section variants={bentoItem} className="lg:col-span-6 ll-glass-card p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="font-display font-bold text-lg text-ll-navy">Shopping Preview</h2>
@@ -432,10 +454,10 @@ export function DashboardPage() {
               ))}
             </div>
           )}
-        </section>
+        </motion.section>
 
         {/* Expense Summary */}
-        <section className="lg:col-span-6 ll-glass-card p-6 space-y-4">
+        <motion.section variants={bentoItem} className="lg:col-span-6 ll-glass-card p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="font-display font-bold text-lg text-ll-navy">Expense Summary</h2>
@@ -456,11 +478,11 @@ export function DashboardPage() {
           {metrics.totalBillsAmount > 0 && (
             <div className="space-y-1.5">
               <div className="w-full h-2.5 rounded-full bg-ll-bg-2 overflow-hidden border border-ll-border">
-                <div
-                  className="h-full rounded-full bg-electric-gradient transition-all duration-500"
-                  style={{
-                    width: `${Math.round((metrics.paidBillsTotal / metrics.totalBillsAmount) * 100)}%`,
-                  }}
+                <motion.div
+                  className="h-full rounded-full bg-electric-gradient"
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.round((metrics.paidBillsTotal / metrics.totalBillsAmount) * 100)}%` }}
+                  transition={{ duration: 0.7, ease: 'easeOut' }}
                 />
               </div>
             </div>
@@ -501,8 +523,8 @@ export function DashboardPage() {
               ))}
             </div>
           )}
-        </section>
-      </div>
+        </motion.section>
+      </motion.div>
     </div>
   );
 }

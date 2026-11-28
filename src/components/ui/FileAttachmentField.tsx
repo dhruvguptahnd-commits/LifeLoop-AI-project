@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { ExternalLink, FileText, Loader2, Paperclip, Trash2, UploadCloud } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { AttachmentMeta } from '@/types';
@@ -55,8 +56,16 @@ export function FileAttachmentField({
         onChange={(e) => void handleFile(e.target.files?.[0])}
       />
 
+      <AnimatePresence mode="wait">
       {value?.attachment_name ? (
-        <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-ll-bg-2/80 border border-ll-border">
+        <motion.div
+          key="file-pill"
+          initial={{ opacity: 0, scale: 0.95, y: -4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: -4 }}
+          transition={{ duration: 0.2 }}
+          className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-ll-bg-2/80 border border-ll-border"
+        >
           <div className="flex items-center gap-2 min-w-0">
             <FileText className="w-4 h-4 text-ll-primary-accessible shrink-0" />
             <div className="min-w-0">
@@ -111,9 +120,14 @@ export function FileAttachmentField({
               <Trash2 className="w-3.5 h-3.5" />
             </button>
           </div>
-        </div>
+        </motion.div>
       ) : (
-        <button
+        <motion.button
+          key="drop-zone"
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 4 }}
+          transition={{ duration: 0.2 }}
           type="button"
           disabled={busy}
           onClick={() => inputRef.current?.click()}
@@ -151,8 +165,9 @@ export function FileAttachmentField({
               </span>
             </>
           )}
-        </button>
+        </motion.button>
       )}
+      </AnimatePresence>
     </div>
   );
 }

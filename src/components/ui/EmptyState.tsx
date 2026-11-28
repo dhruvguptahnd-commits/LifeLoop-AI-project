@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 
 interface EmptyStateProps {
@@ -11,13 +12,24 @@ interface EmptyStateProps {
 
 export function EmptyState({ title, description, action, variant = 'tasks', className }: EmptyStateProps) {
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
       className={cn(
         'relative overflow-hidden rounded-ll-lg border border-dashed border-ll-border bg-ll-bg-2/40 px-6 py-10 text-center flex flex-col items-center justify-center gap-3',
         className,
       )}
     >
-      <svg viewBox="0 0 120 88" fill="none" className="w-24 h-18" aria-hidden="true">
+      <motion.svg
+        viewBox="0 0 120 88"
+        fill="none"
+        className="w-24 h-18"
+        aria-hidden="true"
+        initial={{ scale: 0.8, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        transition={{ duration: 0.4, delay: 0.1, type: 'spring', stiffness: 200, damping: 20 }}
+      >
         <defs>
           <linearGradient id="empty-grad" x1="16" y1="12" x2="104" y2="76" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#378BEE" stopOpacity="0.25" />
@@ -35,12 +47,12 @@ export function EmptyState({ title, description, action, variant = 'tasks', clas
         ) : (
           <path d="M49 45l7 7 15-15" stroke="#005CAD" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
         )}
-      </svg>
+      </motion.svg>
       <div className="max-w-sm">
         <h3 className="font-display font-semibold text-base text-ll-navy">{title}</h3>
         <p className="text-sm text-ll-muted mt-1">{description}</p>
       </div>
       {action && <div className="mt-1">{action}</div>}
-    </div>
+    </motion.div>
   );
 }
