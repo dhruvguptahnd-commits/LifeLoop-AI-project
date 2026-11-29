@@ -23,6 +23,7 @@ import {
 import { settingsSchema } from '@/lib/validation';
 import { formatDateTimeInTz } from '@/utils/dateUtils';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
 
 const CURRENCIES = ['USD', 'EUR', 'GBP', 'INR', 'CAD', 'AUD', 'JPY'] as const;
 const TIMEZONES = [
@@ -249,22 +250,23 @@ export function SettingsPage() {
           <span className="block text-xs font-semibold text-ll-navy">Wallpaper &amp; Ambient Background Theme</span>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             {BACKDROP_THEMES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setBackdropTheme(t.id)}
-                className={cn(
-                  'p-2 rounded-2xl border text-left transition-all',
-                  backdropTheme === t.id
-                    ? 'border-ll-electric ring-2 ring-ll-electric/35 bg-ll-bg-2'
-                    : 'border-ll-border bg-ll-surface-elevated hover:border-ll-electric/60',
-                )}
-              >
-                <div className={cn('h-12 w-full rounded-xl overflow-hidden bg-gradient-to-br mb-1.5', t.previewClass)}>
-                  {t.image && <img src={t.image} alt={t.label} className="w-full h-full object-cover" />}
-                </div>
-                <p className="text-[11px] font-semibold text-ll-navy truncate">{t.label}</p>
-              </button>
+              <Tilt3DCard key={t.id} maxTilt={8} className="rounded-2xl">
+                <button
+                  type="button"
+                  onClick={() => setBackdropTheme(t.id)}
+                  className={cn(
+                    'w-full p-2 rounded-2xl border text-left transition-all',
+                    backdropTheme === t.id
+                      ? 'border-ll-electric ring-2 ring-ll-electric/35 bg-ll-bg-2'
+                      : 'border-ll-border bg-ll-surface-elevated hover:border-ll-electric/60',
+                  )}
+                >
+                  <div className={cn('h-12 w-full rounded-xl overflow-hidden bg-gradient-to-br mb-1.5', t.previewClass)}>
+                    {t.image && <img src={t.image} alt={t.label} className="w-full h-full object-cover" />}
+                  </div>
+                  <p className="text-[11px] font-semibold text-ll-navy truncate">{t.label}</p>
+                </button>
+              </Tilt3DCard>
             ))}
           </div>
         </div>

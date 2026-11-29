@@ -45,6 +45,7 @@ import { FileAttachmentField, formatFileSize } from '@/components/ui/FileAttachm
 import { FileAnalysisPanel } from '@/components/ui/FileAnalysisPanel';
 import { AttachmentPreviewModal, type PreviewAttachmentState } from '@/components/ui/AttachmentPreviewModal';
 import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
+import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
 
 const CHART_COLORS = ['#005CAD', '#378BEE', '#55C8FF', '#8BDFFF', '#465F85', '#169C6F'];
 const BILL_CATEGORIES = [
@@ -370,33 +371,39 @@ export function BillsPage() {
         </div>
       </div>
 
-      {/* Overview Cards */}
+      {/* Overview 3D Cards */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <article className="ll-glass-card p-5">
-          <p className="text-xs font-medium text-ll-muted">Total Tracked Expenses</p>
-          <p className="font-display font-bold text-2xl text-ll-navy tabular-nums mt-1">
-            <AnimatedCounter value={metrics.totalBillsAmount} formatter={(n) => formatCurrency(n, currency)} />
-          </p>
-          <p className="font-mono text-xs text-ll-muted mt-1 tabular-nums">{bills.length} bills recorded</p>
-        </article>
-        <article className="ll-glass-card p-5">
-          <p className="text-xs font-medium text-ll-muted">Settled / Paid</p>
-          <p className="font-display font-bold text-2xl text-ll-success tabular-nums mt-1">
-            {formatCurrency(metrics.paidBillsTotal, currency)}
-          </p>
-          <p className="font-mono text-xs text-ll-muted mt-1 tabular-nums">
-            {bills.length - metrics.unpaidBillsCount} settled
-          </p>
-        </article>
-        <article className="ll-glass-card p-5 border-ll-electric/45">
-          <p className="text-xs font-medium text-ll-muted">Remaining Unpaid</p>
-          <p className="font-display font-bold text-2xl text-ll-primary-accessible tabular-nums mt-1">
-            {formatCurrency(metrics.unpaidBillsTotal, currency)}
-          </p>
-          <p className="font-mono text-xs text-ll-warning mt-1 tabular-nums">
-            {metrics.unpaidBillsCount} unpaid bill(s)
-          </p>
-        </article>
+        <Tilt3DCard maxTilt={7} className="rounded-[22px]">
+          <article className="ll-glass-card p-5 h-full">
+            <p className="text-xs font-medium text-ll-muted">Total Tracked Expenses</p>
+            <p className="font-display font-bold text-2xl text-ll-navy tabular-nums mt-1">
+              <AnimatedCounter value={metrics.totalBillsAmount} formatter={(n) => formatCurrency(n, currency)} />
+            </p>
+            <p className="font-mono text-xs text-ll-muted mt-1 tabular-nums">{bills.length} bills recorded</p>
+          </article>
+        </Tilt3DCard>
+        <Tilt3DCard maxTilt={7} className="rounded-[22px]">
+          <article className="ll-glass-card p-5 h-full">
+            <p className="text-xs font-medium text-ll-muted">Settled / Paid</p>
+            <p className="font-display font-bold text-2xl text-ll-success tabular-nums mt-1">
+              {formatCurrency(metrics.paidBillsTotal, currency)}
+            </p>
+            <p className="font-mono text-xs text-ll-muted mt-1 tabular-nums">
+              {bills.length - metrics.unpaidBillsCount} settled
+            </p>
+          </article>
+        </Tilt3DCard>
+        <Tilt3DCard maxTilt={7} className="rounded-[22px]">
+          <article className="ll-glass-card p-5 h-full border-ll-electric/45">
+            <p className="text-xs font-medium text-ll-muted">Remaining Unpaid</p>
+            <p className="font-display font-bold text-2xl text-ll-primary-accessible tabular-nums mt-1">
+              {formatCurrency(metrics.unpaidBillsTotal, currency)}
+            </p>
+            <p className="font-mono text-xs text-ll-warning mt-1 tabular-nums">
+              {metrics.unpaidBillsCount} unpaid bill(s)
+            </p>
+          </article>
+        </Tilt3DCard>
       </section>
 
       {/* Recharts Analytics */}

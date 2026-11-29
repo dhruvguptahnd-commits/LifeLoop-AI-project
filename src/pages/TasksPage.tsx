@@ -60,6 +60,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FileAttachmentField } from '@/components/ui/FileAttachmentField';
 import { FileAnalysisPanel } from '@/components/ui/FileAnalysisPanel';
 import { AttachmentPreviewModal, type PreviewAttachmentState } from '@/components/ui/AttachmentPreviewModal';
+import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
 
 const PRIORITY_WEIGHT: Record<TaskPriority, number> = { high: 3, medium: 2, low: 1 };
 
@@ -665,7 +666,7 @@ export function TasksPage() {
 
         {/* Reminders & Monthly Calendar Column */}
         <aside className="lg:col-span-5 space-y-5">
-          <div className="ll-glass-card p-5 space-y-4">
+          <Tilt3DCard maxTilt={4} className="ll-glass-card p-5 space-y-4 rounded-[22px]">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-display font-bold text-lg text-ll-navy">
@@ -755,7 +756,7 @@ export function TasksPage() {
                 ))
               )}
             </div>
-          </div>
+          </Tilt3DCard>
 
           {/* Full Reminders List */}
           <div className="ll-glass-card p-5 space-y-3">

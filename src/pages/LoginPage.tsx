@@ -20,7 +20,9 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { loginSchema } from '@/lib/validation';
-import { AiOrbAvatar, LogoMark } from '@/components/ui/LogoMark';
+import { LogoMark } from '@/components/ui/LogoMark';
+import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
+import { SpatialOrb3D } from '@/components/ui/SpatialOrb3D';
 
 type LoginFormValues = {
   email: string;
@@ -154,8 +156,8 @@ export function LoginPage() {
         transition={{ duration: 0.45, ease: 'easeOut' }}
         className="relative z-10 w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
       >
-        {/* Left Stitch-Inspired Bento Showcase */}
-        <section className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden">
+        {/* Left Stitch-Inspired 3D Bento Showcase */}
+        <Tilt3DCard maxTilt={4} className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden">
           <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-gradient" />
 
           <div className="flex items-center justify-between gap-3">
@@ -189,7 +191,7 @@ export function LoginPage() {
               transition={{ type: 'spring', stiffness: 300, damping: 22 }}
               className="p-3.5 rounded-2xl bg-ll-bg-2/85 border border-ll-border flex items-center gap-3"
             >
-              <AiOrbAvatar size="sm" />
+              <SpatialOrb3D size="sm" active />
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold text-ll-primary-accessible flex items-center gap-1">
                   <Mic className="w-3 h-3" /> Voice Copilot
@@ -240,10 +242,10 @@ export function LoginPage() {
               Server-side Gemini Proxy
             </span>
           </div>
-        </section>
+        </Tilt3DCard>
 
-        {/* Right Glassmorphic Auth Card */}
-        <section className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-10 flex flex-col justify-center gap-6 border border-ll-electric/45 relative overflow-hidden">
+        {/* Right 3D Glassmorphic Auth Card */}
+        <Tilt3DCard maxTilt={3.5} className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-10 flex flex-col justify-center gap-6 border border-ll-electric/45 relative overflow-hidden">
           <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-line" />
 
           <div className="inline-grid grid-cols-2 p-1 rounded-xl bg-ll-bg-2 border border-ll-border w-full max-w-xs">
@@ -368,7 +370,7 @@ export function LoginPage() {
               </button>
             </div>
           )}
-        </section>
+        </Tilt3DCard>
       </motion.main>
     </div>
   );

@@ -3,11 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Eye, EyeOff, Lock, Mail, MailCheck, RefreshCw, ShieldCheck, Sparkles, User, Zap } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Lock, Mail, MailCheck, RefreshCw, ShieldCheck, Sparkles, User } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { registerSchema } from '@/lib/validation';
 import { LogoMark } from '@/components/ui/LogoMark';
+import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
+import { SpatialOrb3D } from '@/components/ui/SpatialOrb3D';
 
 type RegisterValues = {
   display_name: string;
@@ -104,7 +106,7 @@ export function RegisterPage() {
         transition={{ duration: 0.45, ease: 'easeOut' }}
         className="relative z-10 w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
       >
-        <section className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden">
+        <Tilt3DCard maxTilt={4} className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden">
           <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-gradient" />
 
           <div className="flex items-center justify-between gap-3">
@@ -112,10 +114,7 @@ export function RegisterPage() {
               <LogoMark className="w-10 h-10 ring-2 ring-ll-electric/35 rounded-2xl" />
               <span className="font-display font-bold text-lg text-ll-navy">LifeLoop AI</span>
             </Link>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-ll-bg-2 border border-ll-electric/40 text-[11px] font-semibold text-ll-primary-accessible">
-              <Zap className="w-3 h-3" />
-              Instant Setup
-            </span>
+            <SpatialOrb3D size="sm" active />
           </div>
 
           <div className="space-y-3">
@@ -143,9 +142,9 @@ export function RegisterPage() {
           <p className="text-xs text-ll-muted pt-4 border-t border-ll-border">
             Your preferences, timezone, currency, and custom theme sync seamlessly.
           </p>
-        </section>
+        </Tilt3DCard>
 
-        <section className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-10 flex flex-col justify-center gap-6 border border-ll-electric/45 relative overflow-hidden">
+        <Tilt3DCard maxTilt={3.5} className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-10 flex flex-col justify-center gap-6 border border-ll-electric/45 relative overflow-hidden">
           <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-line" />
 
           <div className="inline-grid grid-cols-2 p-1 rounded-xl bg-ll-bg-2 border border-ll-border w-full max-w-xs">
@@ -274,7 +273,7 @@ export function RegisterPage() {
               </button>
             </form>
           )}
-        </section>
+        </Tilt3DCard>
       </motion.main>
     </div>
   );

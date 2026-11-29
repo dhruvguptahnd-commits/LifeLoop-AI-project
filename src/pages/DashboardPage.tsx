@@ -22,6 +22,8 @@ import { PriorityBadge } from '@/components/ui/PriorityBadge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SkeletonCard } from '@/components/ui/SkeletonCard';
 import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
+import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
+import { SpatialOrb3D } from '@/components/ui/SpatialOrb3D';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
@@ -146,9 +148,12 @@ export function DashboardPage() {
                 Daily Momentum: {metrics.completionRate}% Complete
               </span>
             </div>
-            <h1 className="font-display font-bold text-2xl sm:text-3xl text-ll-navy">
-              {getGreeting()}, {displayName}
-            </h1>
+            <div className="flex items-center gap-3">
+              <SpatialOrb3D size="sm" active />
+              <h1 className="font-display font-bold text-2xl sm:text-3xl text-ll-navy">
+                {getGreeting()}, {displayName}
+              </h1>
+            </div>
             <p className="text-sm text-ll-muted">
               You have{' '}
               <strong className="text-ll-navy font-semibold">{metrics.pendingTasks}</strong> pending tasks,{' '}
@@ -272,26 +277,26 @@ export function DashboardPage() {
         ].map((card, i) => {
           const Icon = card.icon;
           return (
-            <motion.button
-              key={card.label}
-              type="button"
-              onClick={() => navigate(card.to)}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: i * 0.04 }}
-              whileHover={{ y: -2 }}
-              className="text-left ll-glass-card p-5 hover:border-ll-electric/70 transition-all"
-            >
-              <div className="flex items-center justify-between mb-3">
-                <span className={cn('w-10 h-10 rounded-xl flex items-center justify-center', card.tone)}>
-                  <Icon className="w-5 h-5" aria-hidden="true" />
-                </span>
-                <ArrowRight className="w-4 h-4 text-ll-muted" aria-hidden="true" />
-              </div>
-              <p className="text-xs font-medium text-ll-muted">{card.label}</p>
-              <p className="font-display font-bold text-2xl text-ll-navy tabular-nums mt-0.5">{card.value}</p>
-              <p className="text-xs text-ll-muted mt-1 tabular-nums">{card.sub}</p>
-            </motion.button>
+            <Tilt3DCard key={card.label} maxTilt={7} className="rounded-[22px]">
+              <motion.button
+                type="button"
+                onClick={() => navigate(card.to)}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, delay: i * 0.04 }}
+                className="w-full h-full text-left ll-glass-card p-5 hover:border-ll-electric/70 transition-all"
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <span className={cn('w-10 h-10 rounded-xl flex items-center justify-center', card.tone)}>
+                    <Icon className="w-5 h-5" aria-hidden="true" />
+                  </span>
+                  <ArrowRight className="w-4 h-4 text-ll-muted" aria-hidden="true" />
+                </div>
+                <p className="text-xs font-medium text-ll-muted">{card.label}</p>
+                <p className="font-display font-bold text-2xl text-ll-navy tabular-nums mt-0.5">{card.value}</p>
+                <p className="text-xs text-ll-muted mt-1 tabular-nums">{card.sub}</p>
+              </motion.button>
+            </Tilt3DCard>
           );
         })}
       </section>

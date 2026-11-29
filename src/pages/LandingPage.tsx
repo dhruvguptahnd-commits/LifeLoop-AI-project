@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { AiOrbAvatar, LogoMark, LoopPatternBackdrop } from '@/components/ui/LogoMark';
+import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
+import { SpatialOrb3D } from '@/components/ui/SpatialOrb3D';
 
 const demoScript = [
   {
@@ -152,21 +154,24 @@ export function LandingPage() {
             </div>
           </motion.div>
 
-          {/* Animated Dashboard Mockup */}
+          {/* Animated 3D Dashboard Mockup */}
           <motion.div
             initial={{ opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, delay: 0.1 }}
             className="lg:col-span-6 relative"
           >
-            <div className="ll-glass-card-strong p-5 sm:p-6 border border-ll-electric/40 relative">
+            <Tilt3DCard maxTilt={6} className="ll-glass-card-strong p-5 sm:p-6 border border-ll-electric/45 relative">
               <div className="h-1 w-full bg-electric-line rounded-full mb-4" />
               <div className="flex items-center justify-between gap-4 mb-5">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-ll-primary-accessible">
-                    Today&apos;s Loop
-                  </p>
-                  <h2 className="font-display font-bold text-xl text-ll-navy">Daily Overview</h2>
+                <div className="flex items-center gap-3">
+                  <SpatialOrb3D size="sm" active />
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-ll-primary-accessible">
+                      Today&apos;s 3D Loop
+                    </p>
+                    <h2 className="font-display font-bold text-xl text-ll-navy">Daily Overview</h2>
+                  </div>
                 </div>
                 <div className="flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-ll-bg-2 border border-ll-border">
                   <svg className="w-11 h-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
@@ -228,7 +233,7 @@ export function LandingPage() {
                   </p>
                 </div>
               </div>
-            </div>
+            </Tilt3DCard>
           </motion.div>
         </section>
 

@@ -25,6 +25,7 @@ import { cn, createId } from '@/lib/utils';
 import { formatDateTimeInTz } from '@/utils/dateUtils';
 import type { AIProposedAction, ChatMessage } from '@/types';
 import { AiOrbAvatar } from '@/components/ui/LogoMark';
+import { SpatialOrb3D } from '@/components/ui/SpatialOrb3D';
 
 const SUGGESTED_PROMPTS = [
   'Summarize my tasks, unpaid bills, and upcoming reminders.',
@@ -281,10 +282,10 @@ export function AssistantPage() {
 
   return (
     <div className="max-w-4xl mx-auto flex flex-col gap-5 min-h-[calc(100vh-10rem)]">
-      {/* Assistant Header */}
+      {/* Assistant Header with 3D Spatial Core */}
       <div className="ll-glass-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border border-ll-electric/40">
         <div className="flex items-center gap-3.5">
-          <AiOrbAvatar size="lg" />
+          <SpatialOrb3D size="md" active={sending || listening || speakingMsgId !== null} />
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="font-display font-bold text-xl text-ll-navy">LifeLoop Copilot</h1>

@@ -8,6 +8,7 @@ import { createShoppingItem, deleteShoppingItem, updateShoppingItem } from '@/se
 import { shoppingItemSchema } from '@/lib/validation';
 import { cn } from '@/lib/utils';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
 
 export function ShoppingPage() {
   const { user } = useAuth();
@@ -159,9 +160,9 @@ export function ShoppingPage() {
         </button>
       </form>
 
-      {/* Cart Completion Progress Bar */}
+      {/* Cart Completion 3D Progress Bar */}
       {(pending.length > 0 || purchased.length > 0) && (
-        <div className="ll-glass-card p-3.5 space-y-1.5">
+        <Tilt3DCard maxTilt={4} className="ll-glass-card p-3.5 space-y-1.5 rounded-[22px]">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-ll-navy">Shopping Progress</span>
             <span className="font-mono text-ll-primary-accessible tabular-nums">
@@ -178,7 +179,7 @@ export function ShoppingPage() {
               transition={{ duration: 0.5, ease: 'easeOut' }}
             />
           </div>
-        </div>
+        </Tilt3DCard>
       )}
 
       {/* Search */}
