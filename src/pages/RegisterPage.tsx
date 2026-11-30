@@ -106,18 +106,22 @@ export function RegisterPage() {
       </div>
 
       <motion.main
-        initial={{ opacity: 0, y: 18, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45, ease: 'easeOut' }}
         className="relative z-10 w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
       >
-        <Tilt3DCard maxTilt={4} className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden">
+        <Tilt3DCard
+          wrapperClassName="order-2 lg:order-1 lg:col-span-6"
+          maxTilt={4}
+          className="ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden"
+        >
           <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-gradient" />
 
           <div className="flex items-center justify-between gap-3">
-            <Link to="/" className="flex items-center gap-2.5">
-              <LogoMark className="w-10 h-10 ring-2 ring-ll-electric/35 rounded-2xl" />
-              <span className="font-display font-bold text-lg text-ll-navy">LifeLoop AI</span>
+            <Link to="/" className="flex items-center gap-2.5 shrink-0">
+              <LogoMark className="w-10 h-10 ring-2 ring-ll-electric/35 rounded-2xl shrink-0" />
+              <span className="font-display font-bold text-lg text-ll-navy whitespace-nowrap">LifeLoop AI</span>
             </Link>
             <SpatialOrb3D size="sm" active />
           </div>
@@ -149,17 +153,22 @@ export function RegisterPage() {
           </p>
         </Tilt3DCard>
 
-        <Tilt3DCard maxTilt={3.5} className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-10 flex flex-col justify-center gap-6 border border-ll-electric/45 relative overflow-hidden">
+        <section className="order-1 lg:order-2 lg:col-span-6 ll-glass-card-strong ll-3d-bevel p-6 sm:p-10 flex flex-col justify-center gap-5 border border-ll-electric/45 relative overflow-hidden">
           <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-line" />
 
-          <div className="inline-grid grid-cols-2 p-1 rounded-xl bg-ll-bg-2 border border-ll-border w-full max-w-xs">
-            <Link
-              to="/login"
-              className="py-2 text-center rounded-lg text-xs font-semibold text-ll-muted hover:text-ll-navy"
-            >
-              Sign In
+          <div className="flex items-center justify-between gap-3">
+            <div className="inline-grid grid-cols-2 p-1 rounded-xl bg-ll-bg-2 border border-ll-border w-full max-w-xs">
+              <Link
+                to="/login"
+                className="py-2 text-center rounded-lg text-xs font-semibold text-ll-muted hover:text-ll-navy"
+              >
+                Sign In
+              </Link>
+              <span className="py-2 text-center rounded-lg ll-btn-primary text-xs font-semibold">Create Account</span>
+            </div>
+            <Link to="/" className="lg:hidden flex items-center gap-1.5 shrink-0">
+              <LogoMark className="w-8 h-8" />
             </Link>
-            <span className="py-2 text-center rounded-lg ll-btn-primary text-xs font-semibold">Create Account</span>
           </div>
 
           <div>
@@ -300,7 +309,7 @@ export function RegisterPage() {
               </button>
             </form>
           )}
-        </Tilt3DCard>
+        </section>
       </motion.main>
     </div>
   );

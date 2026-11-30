@@ -112,7 +112,7 @@ export function LoginPage() {
   const handleForgotPassword = async () => {
     const email = getValues('email').trim();
     if (!email || !email.includes('@')) {
-      setServerError('Enter your email address above first, then click Forgot password.');
+      setServerError('Enter your email address below first, then click Forgot password.');
       return;
     }
     setResettingPw(true);
@@ -199,23 +199,27 @@ export function LoginPage() {
       </div>
 
       <motion.main
-        initial={{ opacity: 0, y: 18, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45, ease: 'easeOut' }}
         className="relative z-10 w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch"
       >
-        {/* Left Stitch-Inspired 3D Bento Showcase */}
-        <Tilt3DCard maxTilt={4} className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden">
+        {/* Left Stitch-Inspired 3D Bento Showcase (appears second on mobile so Sign In is above the fold) */}
+        <Tilt3DCard
+          wrapperClassName="order-2 lg:order-1 lg:col-span-6"
+          maxTilt={4}
+          className="ll-glass-card-strong p-7 sm:p-9 flex flex-col justify-between gap-7 border border-ll-electric/45 relative overflow-hidden"
+        >
           <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-gradient" />
 
           <div className="flex items-center justify-between gap-3">
-            <Link to="/" className="flex items-center gap-2.5">
-              <LogoMark className="w-10 h-10 ring-2 ring-ll-electric/35 rounded-2xl" />
-              <span className="font-display font-bold text-lg text-ll-navy">LifeLoop AI</span>
+            <Link to="/" className="flex items-center gap-2.5 shrink-0">
+              <LogoMark className="w-10 h-10 ring-2 ring-ll-electric/35 rounded-2xl shrink-0" />
+              <span className="font-display font-bold text-lg text-ll-navy whitespace-nowrap">LifeLoop AI</span>
             </Link>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-ll-bg-2 border border-ll-electric/40 text-[11px] font-semibold text-ll-primary-accessible">
-              <Zap className="w-3 h-3" />
-              Gemini AI Workspace
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-ll-bg-2 border border-ll-electric/40 text-[11px] font-semibold text-ll-primary-accessible whitespace-nowrap shrink-0">
+              <Zap className="w-3 h-3 shrink-0" />
+              <span>Gemini AI</span>
             </span>
           </div>
 
@@ -235,21 +239,21 @@ export function LoginPage() {
           {/* Interactive Popular Bento Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <motion.div
-              whileHover={{ y: -3, scale: 1.01 }}
+              whileHover={{ y: -3 }}
               transition={{ type: 'spring', stiffness: 300, damping: 22 }}
               className="p-3.5 rounded-2xl bg-ll-bg-2/85 border border-ll-border flex items-center gap-3"
             >
               <SpatialOrb3D size="sm" active />
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold text-ll-primary-accessible flex items-center gap-1">
-                  <Mic className="w-3 h-3" /> Voice Copilot
+                  <Mic className="w-3 h-3 shrink-0" /> Voice Copilot
                 </p>
                 <p className="text-xs font-semibold text-ll-navy truncate">&ldquo;Add bill &amp; remind 9 AM&rdquo;</p>
               </div>
             </motion.div>
 
             <motion.div
-              whileHover={{ y: -3, scale: 1.01 }}
+              whileHover={{ y: -3 }}
               transition={{ type: 'spring', stiffness: 300, damping: 22 }}
               className="p-3.5 rounded-2xl bg-ll-bg-2/85 border border-ll-border flex items-center gap-3"
             >
@@ -263,7 +267,7 @@ export function LoginPage() {
             </motion.div>
 
             <motion.div
-              whileHover={{ y: -3, scale: 1.01 }}
+              whileHover={{ y: -3 }}
               transition={{ type: 'spring', stiffness: 300, damping: 22 }}
               className="sm:col-span-2 p-3.5 rounded-2xl bg-ll-bg-2/85 border border-ll-electric/35 flex items-center justify-between gap-3"
             >
@@ -272,8 +276,8 @@ export function LoginPage() {
                   <CheckCircle2 className="w-4 h-4" />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-ll-navy truncate">Daily Loop Momentum</p>
-                  <p className="text-[11px] text-ll-muted truncate">Tasks, bills &amp; Make.com automation synced</p>
+                  <p className="text-xs font-semibold text-ll-navy">Daily Loop Momentum</p>
+                  <p className="text-[11px] text-ll-muted">Tasks, bills &amp; email automation synced</p>
                 </div>
               </div>
               <span className="font-mono font-bold text-sm text-ll-primary-accessible shrink-0">94%</span>
@@ -292,17 +296,22 @@ export function LoginPage() {
           </div>
         </Tilt3DCard>
 
-        {/* Right 3D Glassmorphic Auth Card */}
-        <Tilt3DCard maxTilt={3.5} className="lg:col-span-6 ll-glass-card-strong p-7 sm:p-10 flex flex-col justify-center gap-6 border border-ll-electric/45 relative overflow-hidden">
+        {/* Right Crisp Glassmorphic Auth Card (no tilt on inputs so text & buttons stay razor sharp) */}
+        <section className="order-1 lg:order-2 lg:col-span-6 ll-glass-card-strong ll-3d-bevel p-6 sm:p-10 flex flex-col justify-center gap-5 border border-ll-electric/45 relative overflow-hidden">
           <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-1 bg-electric-line" />
 
-          <div className="inline-grid grid-cols-2 p-1 rounded-xl bg-ll-bg-2 border border-ll-border w-full max-w-xs">
-            <span className="py-2 text-center rounded-lg ll-btn-primary text-xs font-semibold">Sign In</span>
-            <Link
-              to="/register"
-              className="py-2 text-center rounded-lg text-xs font-semibold text-ll-muted hover:text-ll-navy transition-colors"
-            >
-              Create Account
+          <div className="flex items-center justify-between gap-3">
+            <div className="inline-grid grid-cols-2 p-1 rounded-xl bg-ll-bg-2 border border-ll-border w-full max-w-xs">
+              <span className="py-2 text-center rounded-lg ll-btn-primary text-xs font-semibold">Sign In</span>
+              <Link
+                to="/register"
+                className="py-2 text-center rounded-lg text-xs font-semibold text-ll-muted hover:text-ll-navy transition-colors"
+              >
+                Create Account
+              </Link>
+            </div>
+            <Link to="/" className="lg:hidden flex items-center gap-1.5 shrink-0">
+              <LogoMark className="w-8 h-8" />
             </Link>
           </div>
 
@@ -324,8 +333,10 @@ export function LoginPage() {
                 disabled={magicLoading}
                 className="w-full py-2 px-3 rounded-xl bg-ll-bg-2/80 border border-ll-electric/35 text-xs font-semibold text-ll-primary-accessible hover:border-ll-electric transition-colors flex items-center justify-center gap-1.5"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{magicLoading ? 'Sending instant Gmail link...' : 'Or send 1-Click Gmail Magic Link (no password)'}</span>
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span className="whitespace-nowrap">
+                  {magicLoading ? 'Sending Gmail link...' : '1-Click Gmail Magic Link'}
+                </span>
               </button>
             )}
           </div>
@@ -443,7 +454,7 @@ export function LoginPage() {
               </button>
             </div>
           )}
-        </Tilt3DCard>
+        </section>
       </motion.main>
     </div>
   );

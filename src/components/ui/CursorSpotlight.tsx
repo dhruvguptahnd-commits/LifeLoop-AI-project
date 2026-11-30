@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { motion, useMotionValue, useScroll, useSpring } from 'framer-motion';
+import { motion, useMotionValue, useScroll, useSpring, useTransform } from 'framer-motion';
 
 /**
  * Ambient radial spotlight that smoothly tracks the user's mouse cursor across the website.
@@ -50,7 +50,8 @@ export function CursorSpotlight() {
  */
 export function ScrollProgressBar() {
   const { scrollYProgress } = useScroll();
-  const scaleX = useSpring(scrollYProgress, { stiffness: 220, damping: 30, restDelta: 0.001 });
+  const smoothProgress = useSpring(scrollYProgress, { stiffness: 260, damping: 38, mass: 0.3 });
+  const scaleX = useTransform(smoothProgress, (v) => Math.min(1, Math.max(0, v)));
 
   return (
     <motion.div
