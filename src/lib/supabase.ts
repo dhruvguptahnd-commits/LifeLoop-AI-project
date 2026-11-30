@@ -1,9 +1,9 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
+export const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
 const legacyAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
-const supabasePublicKey = publishableKey || legacyAnonKey;
+export const supabasePublicKey = publishableKey || legacyAnonKey;
 
 const isPlaceholderUrl = !supabaseUrl || supabaseUrl.includes('your-project-ref');
 const isPlaceholderKey =

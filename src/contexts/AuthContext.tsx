@@ -1,7 +1,13 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { User } from '@supabase/supabase-js';
-import { isSupabaseConfigured, supabase, supabaseMissingConfigReason } from '@/lib/supabase';
+import {
+  isSupabaseConfigured,
+  supabase,
+  supabaseMissingConfigReason,
+  supabasePublicKey,
+  supabaseUrl,
+} from '@/lib/supabase';
 import type { AppMode } from '@/types';
 import { getLocalTimezone } from '@/utils/dateUtils';
 
@@ -161,9 +167,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!isSupabaseConfigured || !supabase) {
           throw new Error('Google Sign-In requires Supabase Cloud Auth. Use Demo Mode below in offline mode.');
         }
-        const { error } = await supabase.auth.signInWithOAuth({
+
+        // Pre-check whether Google OAuth provider is enabled in Supabase so users never hit a raw HTTP 400 page
+        if (supabaseUrl && supabasePublicKey) {
+          try {
+            const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+              headers: { apikey: supabasePublicKey },
+            });
+            if (settingsRes.ok) {
+              const settings = (await settingsRes.json()) as { external?: { google?: boolean } };
+              if (settings.external && settings.external.google === false) {
+                throw new Error(
+                  'Google OAuth is not enabled yet in Supabase Dashboard (Authentication -> Providers -> Google). Use "1-Click Gmail Magic Link" below (enter your Gmail first) or Email + Password.',
+                );
+              }
+            }
+          } catch (err) {
+            if (err instanceof Error && err.message.includes('Google OAuth is not enabled')) {
+              throw err;
+            }
+          }
+        }
+
+        const { data, error } = await supabase.auth.signInWithOAuth({
           provider: 'google',
           options: {
+            skipBrowserRedirect: true,
             redirectTo: `${window.location.origin}/dashboard`,
             queryParams: {
               access_type: 'offline',
@@ -172,6 +201,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           },
         });
         if (error) throw new Error(formatAuthError(error));
+        if (data?.url) {
+          window.location.assign(data.url);
+          return;
+        }
+        throw new Error('Could not start Google sign-in flow.');
       },
       async signInWithMagicLink(email) {
         if (!isSupabaseConfigured || !supabase) {

@@ -136,7 +136,10 @@ export function LoginPage() {
     try {
       await signInWithGoogle();
     } catch (err) {
-      setServerError(err instanceof Error ? err.message : 'Could not connect with Google.');
+      const msg = err instanceof Error ? err.message : 'Could not connect with Google.';
+      setServerError(msg);
+      pushToast({ kind: 'info', title: 'Google OAuth not enabled yet', description: msg });
+      document.getElementById('login-email')?.focus();
     } finally {
       setGoogleLoading(false);
     }
