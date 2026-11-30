@@ -47,11 +47,19 @@ export function useWorkspace() {
         if (!cancelled && res.processed > 0) {
           queryClient.invalidateQueries({ queryKey: WORKSPACE_QUERY_KEY });
           for (const note of res.notifications) {
-            pushToast({
-              kind: 'info',
-              title: 'Reminder Due',
-              description: note.message,
-            });
+            if (note.status === 'failed') {
+              pushToast({
+                kind: 'error',
+                title: 'Reminder Email Failed',
+                description: note.error ? `${note.message} (${note.error})` : note.message,
+              });
+            } else {
+              pushToast({
+                kind: 'info',
+                title: 'Reminder Due',
+                description: note.message,
+              });
+            }
           }
         }
       } catch {

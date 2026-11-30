@@ -10,6 +10,7 @@ import {
   Edit3,
   LayoutGrid,
   List,
+  Mail,
   Paperclip,
   Plus,
   Repeat,
@@ -39,6 +40,7 @@ import {
   deleteTask,
   openAttachment,
   resolveAttachmentPreview,
+  sendReminderEmailNow,
   updateTask,
   uploadAttachment,
 } from '@/services/dataService';
@@ -48,6 +50,8 @@ import { cn } from '@/lib/utils';
 import type {
   AttachmentMeta,
   FileAnalysisResult,
+  NotificationLog,
+  Reminder,
   ReminderRecurrence,
   Task,
   TaskFilter,
@@ -73,6 +77,16 @@ export function TasksPage() {
   const timezone = workspace?.profile?.timezone || 'UTC';
   const tasks = useMemo(() => workspace?.tasks ?? [], [workspace?.tasks]);
   const reminders = useMemo(() => workspace?.reminders ?? [], [workspace?.reminders]);
+  const emailLogByReminder = useMemo(() => {
+    const map = new Map<string, NotificationLog>();
+    for (const log of workspace?.notification_log ?? []) {
+      if (!log.reminder_id || log.channel === 'in_app') continue;
+      if (!map.has(log.reminder_id)) {
+        map.set(log.reminder_id, log);
+      }
+    }
+    return map;
+  }, [workspace?.notification_log]);
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<TaskFilter>('all');
@@ -111,6 +125,7 @@ export function TasksPage() {
   const [analyzingRemFile, setAnalyzingRemFile] = useState(false);
   const [remError, setRemError] = useState<string | null>(null);
   const [savingRem, setSavingRem] = useState(false);
+  const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
 
   // Confirm delete state
   const [deleteTarget, setDeleteTarget] = useState<{ kind: 'task' | 'reminder'; id: string; title: string } | null>(
@@ -364,15 +379,64 @@ export function TasksPage() {
       setStagedRemAttachments([]);
       await invalidateWorkspace();
       setRemModalOpen(false);
-      pushToast({
-        kind: 'success',
-        title: 'Reminder scheduled',
-        description: log?.status === 'not_configured' ? 'In-app reminder active (Make email not configured).' : undefined,
-      });
+      if (log?.status === 'failed') {
+        pushToast({
+          kind: 'error',
+          title: 'Reminder saved, email failed',
+          description: log.error ? `${log.message} (${log.error})` : log.message,
+        });
+      } else if (log?.status === 'not_configured' || log?.status === 'skipped') {
+        pushToast({
+          kind: 'info',
+          title: 'Reminder scheduled (in-app only)',
+          description: log.message,
+        });
+      } else {
+        pushToast({
+          kind: 'success',
+          title: 'Reminder scheduled',
+          description: log?.message || 'Email & in-app alerts armed for the scheduled time.',
+        });
+      }
     } catch (err) {
       setRemError((err as Error).message);
     } finally {
       setSavingRem(false);
+    }
+  };
+
+  const handleSendReminderEmail = async (rem: Reminder) => {
+    setSendingEmailId(rem.id);
+    try {
+      const res = await sendReminderEmailNow(rem);
+      await invalidateWorkspace();
+      if (res.log.status === 'sent') {
+        pushToast({
+          kind: 'success',
+          title: 'Reminder email triggered',
+          description: res.log.message,
+        });
+      } else if (res.log.status === 'failed') {
+        pushToast({
+          kind: 'error',
+          title: 'Email delivery failed',
+          description: res.log.error ? `${res.log.message} (${res.log.error})` : res.log.message,
+        });
+      } else {
+        pushToast({
+          kind: 'info',
+          title: 'Email automation skipped',
+          description: res.log.message,
+        });
+      }
+    } catch (err) {
+      pushToast({
+        kind: 'error',
+        title: 'Could not send reminder email',
+        description: (err as Error).message,
+      });
+    } finally {
+      setSendingEmailId(null);
     }
   };
 
@@ -760,8 +824,17 @@ export function TasksPage() {
 
           {/* Full Reminders List */}
           <div className="ll-glass-card p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display font-bold text-base text-ll-navy">All Scheduled Reminders</h2>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display font-bold text-base text-ll-navy">All Scheduled Reminders</h2>
+                <p className="text-[11px] text-ll-muted mt-0.5">
+                  {workspace?.profile?.notification_prefs?.emailMake === false
+                    ? 'Email alerts paused in Settings (in-app active)'
+                    : workspace?.profile?.email
+                      ? `Email alerts → ${workspace.profile.email}`
+                      : 'Sign in with email to receive Make.com email alerts'}
+                </p>
+              </div>
               <span className="text-xs font-mono text-ll-muted tabular-nums">{reminders.length}</span>
             </div>
 
@@ -773,63 +846,98 @@ export function TasksPage() {
               />
             ) : (
               <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
-                {reminders.map((rem) => (
-                  <div key={rem.id} className="p-3 rounded-2xl bg-ll-bg-2/70 border border-ll-border space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="font-semibold text-sm text-ll-navy">{rem.title}</p>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={cn(
-                            'px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize',
-                            rem.status === 'sent'
-                              ? 'bg-[var(--ll-success-bg)] text-ll-success'
-                              : rem.status === 'due'
-                                ? 'bg-[var(--ll-warning-bg)] text-ll-warning'
-                                : 'bg-ll-surface-elevated text-ll-primary-accessible border border-ll-border',
-                          )}
-                        >
-                          {rem.status}
+                {reminders.map((rem) => {
+                  const emailLog = emailLogByReminder.get(rem.id);
+                  return (
+                    <div key={rem.id} className="p-3 rounded-2xl bg-ll-bg-2/70 border border-ll-border space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="font-semibold text-sm text-ll-navy">{rem.title}</p>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={cn(
+                              'px-2 py-0.5 rounded-full text-[11px] font-semibold capitalize',
+                              rem.status === 'sent'
+                                ? 'bg-[var(--ll-success-bg)] text-ll-success'
+                                : rem.status === 'due'
+                                  ? 'bg-[var(--ll-warning-bg)] text-ll-warning'
+                                  : 'bg-ll-surface-elevated text-ll-primary-accessible border border-ll-border',
+                            )}
+                          >
+                            {rem.status}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleSendReminderEmail(rem)}
+                            disabled={sendingEmailId === rem.id}
+                            aria-label={`Send email for reminder ${rem.title}`}
+                            title="Send reminder email now"
+                            className="p-1 text-ll-muted hover:text-ll-primary-accessible disabled:opacity-45 transition-colors"
+                          >
+                            <Mail className={cn('w-3.5 h-3.5', sendingEmailId === rem.id && 'animate-pulse')} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget({ kind: 'reminder', id: rem.id, title: rem.title })}
+                            aria-label={`Delete reminder ${rem.title}`}
+                            className="p-1 text-ll-muted hover:text-ll-danger"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-ll-muted font-mono tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <CalendarIcon className="w-3 h-3 text-ll-primary-accessible" />
+                          {formatDateTimeInTz(rem.remind_at, timezone, 'MMM d, yyyy · h:mm a')}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget({ kind: 'reminder', id: rem.id, title: rem.title })}
-                          aria-label={`Delete reminder ${rem.title}`}
-                          className="p-1 text-ll-muted hover:text-ll-danger"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {rem.recurrence !== 'none' && (
+                          <span className="inline-flex items-center gap-1 font-sans text-ll-primary-accessible font-semibold capitalize">
+                            <Repeat className="w-3 h-3" />
+                            {rem.recurrence}
+                          </span>
+                        )}
+                        {emailLog && (
+                          <span
+                            title={emailLog.error ? `${emailLog.message} (${emailLog.error})` : emailLog.message}
+                            className={cn(
+                              'inline-flex items-center gap-1 font-sans text-[11px] font-semibold',
+                              emailLog.status === 'sent'
+                                ? 'text-ll-success'
+                                : emailLog.status === 'failed'
+                                  ? 'text-ll-danger'
+                                  : 'text-ll-muted',
+                            )}
+                          >
+                            <Mail className="w-3 h-3" />
+                            {emailLog.status === 'sent'
+                              ? 'Email triggered'
+                              : emailLog.status === 'failed'
+                                ? 'Email failed'
+                                : emailLog.status === 'skipped'
+                                  ? 'Email paused'
+                                  : 'Make not set'}
+                          </span>
+                        )}
+                        {rem.attachment_name && rem.attachment_path && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await openAttachment(rem);
+                              } catch (err) {
+                                pushToast({ kind: 'error', title: 'Could not open file', description: (err as Error).message });
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-ll-surface-elevated border border-ll-border font-sans text-[11px] font-semibold text-ll-primary-accessible hover:border-ll-electric"
+                          >
+                            <Paperclip className="w-3 h-3" />
+                            <span className="truncate max-w-[120px]">{rem.attachment_name}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-ll-muted font-mono tabular-nums">
-                      <span className="inline-flex items-center gap-1">
-                        <CalendarIcon className="w-3 h-3 text-ll-primary-accessible" />
-                        {formatDateTimeInTz(rem.remind_at, timezone, 'MMM d, yyyy · h:mm a')}
-                      </span>
-                      {rem.recurrence !== 'none' && (
-                        <span className="inline-flex items-center gap-1 font-sans text-ll-primary-accessible font-semibold capitalize">
-                          <Repeat className="w-3 h-3" />
-                          {rem.recurrence}
-                        </span>
-                      )}
-                      {rem.attachment_name && rem.attachment_path && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await openAttachment(rem);
-                            } catch (err) {
-                              pushToast({ kind: 'error', title: 'Could not open file', description: (err as Error).message });
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-ll-surface-elevated border border-ll-border font-sans text-[11px] font-semibold text-ll-primary-accessible hover:border-ll-electric"
-                        >
-                          <Paperclip className="w-3 h-3" />
-                          <span className="truncate max-w-[120px]">{rem.attachment_name}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

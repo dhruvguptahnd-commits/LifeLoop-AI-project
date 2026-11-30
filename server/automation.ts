@@ -12,16 +12,29 @@ const MAKE_WEBHOOK_REGEX =
 
 export async function dispatchReminderWebhook(
   reminder: Reminder,
-  options?: { userEmail?: string; userName?: string; timezone?: string; isTest?: boolean; makeWebhookUrl?: string },
+  options?: {
+    userEmail?: string;
+    userName?: string;
+    timezone?: string;
+    isTest?: boolean;
+    makeWebhookUrl?: string;
+    eventKind?: 'reminder.created' | 'reminder.due';
+  },
 ): Promise<NotificationLog> {
   const store = await readDemoStore();
+  const eventKind = options?.eventKind ?? 'reminder.created';
   const candidateHook =
     (options?.makeWebhookUrl && MAKE_WEBHOOK_REGEX.test(options.makeWebhookUrl) ? options.makeWebhookUrl : '') ||
     (store.profile.notification_prefs?.makeWebhookUrl &&
     MAKE_WEBHOOK_REGEX.test(store.profile.notification_prefs.makeWebhookUrl)
       ? store.profile.notification_prefs.makeWebhookUrl
       : '');
-  const webhookUrl = process.env.MAKE_WEBHOOK_URL?.trim() || candidateHook;
+  const primaryHook = process.env.MAKE_WEBHOOK_URL?.trim() || candidateHook;
+  const dedicatedDueHook =
+    eventKind === 'reminder.due' && process.env.MAKE_DUE_WEBHOOK_URL?.trim()
+      ? process.env.MAKE_DUE_WEBHOOK_URL.trim()
+      : '';
+  const webhookUrl = dedicatedDueHook || primaryHook;
   const secret = process.env.MAKE_SHARED_SECRET?.trim() ?? '';
   const nowIso = new Date().toISOString();
   const resolvedEmail = options?.userEmail || store.profile.email || '';
@@ -45,16 +58,50 @@ export async function dispatchReminderWebhook(
     return logEntry;
   }
 
+  if (!resolvedEmail) {
+    const logEntry: NotificationLog = {
+      id: `log_${crypto.randomUUID()}`,
+      user_id: reminder.user_id,
+      reminder_id: logReminderId,
+      channel: 'make_webhook',
+      status: 'failed',
+      message: `Cannot send Make.com email for "${reminder.title}": recipient email address is missing.`,
+      error: 'Missing recipient email address',
+      sent_at: nowIso,
+    };
+    store.notification_log.unshift(logEntry);
+    await writeDemoStore(store);
+    return logEntry;
+  }
+
+  let formattedLocal = reminder.remind_at;
+  try {
+    formattedLocal = new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: resolvedTz || 'UTC',
+    }).format(new Date(reminder.remind_at));
+  } catch {
+    // Keep ISO fallback
+  }
+
+  const wireEvent = eventKind === 'reminder.due' && !dedicatedDueHook ? 'reminder.created' : eventKind;
+  const wireTitle = eventKind === 'reminder.due' ? `Reminder Due Now: ${reminder.title}` : reminder.title;
+
   const body = JSON.stringify({
-    event: 'reminder.created',
+    event: wireEvent,
+    trigger_type: eventKind,
     reminder_id: reminder.id,
     user_id: reminder.user_id,
     user_email: resolvedEmail,
     user_name: resolvedName,
     timezone: resolvedTz,
-    title: reminder.title,
+    title: wireTitle,
+    raw_title: reminder.title,
     description: reminder.description ?? '',
-    remind_at: reminder.remind_at,
+    remind_at: `${formattedLocal} (${resolvedTz || 'UTC'})`,
+    remind_at_iso: reminder.remind_at,
+    remind_at_local: formattedLocal,
     recurrence: reminder.recurrence,
     is_test: Boolean(options?.isTest),
     sent_at: nowIso,
@@ -119,6 +166,7 @@ export async function processDueRemindersLocal(): Promise<{
   let processed = 0;
 
   const newRecurringReminders: Reminder[] = [];
+  const dueRemindersForWebhook: Reminder[] = [];
 
   for (const rem of store.reminders) {
     if (rem.sent_at !== null) continue;
@@ -131,6 +179,7 @@ export async function processDueRemindersLocal(): Promise<{
     rem.status = 'sent';
     rem.updated_at = nowIso;
     processed += 1;
+    dueRemindersForWebhook.push({ ...rem });
 
     const logEntry: NotificationLog = {
       id: `log_${crypto.randomUUID()}`,
@@ -167,6 +216,16 @@ export async function processDueRemindersLocal(): Promise<{
 
   if (processed > 0) {
     await writeDemoStore(store);
+    if (store.profile.notification_prefs?.emailMake !== false) {
+      for (const rem of dueRemindersForWebhook) {
+        const emailLog = await dispatchReminderWebhook(rem, {
+          eventKind: 'reminder.due',
+        });
+        if (emailLog.status === 'failed') {
+          notifications.push(emailLog);
+        }
+      }
+    }
   }
 
   return {

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { z } from 'zod';
+import { dispatchMakeReminderWebhook } from '../automation/_shared.js';
 
 const chatRequestSchema = z.object({
   message: z.string().trim().min(1).max(1200),
@@ -295,7 +296,7 @@ export async function POST(request: Request): Promise<Response> {
           Array<{
             display_name?: string;
             timezone?: string;
-            notification_prefs?: { emailMake?: boolean; makeWebhookUrl?: string };
+            notification_prefs?: { emailMake?: boolean; inApp?: boolean; makeWebhookUrl?: string };
           }>
         >(
           sbCtx,
@@ -535,58 +536,31 @@ export async function POST(request: Request): Promise<Response> {
               if (profiles[0]?.notification_prefs?.makeWebhookUrl) {
                 profileMakeUrl = profiles[0].notification_prefs.makeWebhookUrl;
               }
-              const safeProfileHook =
-                /^https:\/\/hook(?:\.[a-z0-9-]+)?\.(?:make|integromat)\.com\/[A-Za-z0-9_-]{8,}$/i.test(
-                  profileMakeUrl,
-                )
-                  ? profileMakeUrl
-                  : '';
-              const makeUrl = process.env.MAKE_WEBHOOK_URL?.trim() || safeProfileHook;
-              if (makeUrl && emailMakeEnabled) {
-                const eventBody = JSON.stringify({
-                  event: 'reminder.created',
-                  reminder_id: row.id,
-                  user_id: sbCtx.userId,
-                  user_email: sbCtx.userEmail,
-                  user_name: profileName,
+              const emailResult = await dispatchMakeReminderWebhook({
+                sbCtx: { ...sbCtx, userName: profileName },
+                reminder: { ...row, user_id: sbCtx.userId },
+                resolvedUserId: sbCtx.userId,
+                resolvedEmail: sbCtx.userEmail,
+                profile: {
+                  displayName: profileName,
                   timezone: tz,
-                  title: row.title,
-                  description: row.description ?? '',
-                  remind_at: row.remind_at,
-                  recurrence: row.recurrence,
-                  is_test: false,
-                  sent_at: new Date().toISOString(),
-                });
-                const secret = process.env.MAKE_SHARED_SECRET?.trim() ?? '';
-                const hookHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-                if (secret) {
-                  hookHeaders['X-LifeLoop-Signature'] = crypto
-                    .createHmac('sha256', secret)
-                    .update(eventBody)
-                    .digest('hex');
-                }
-                try {
-                  const hookRes = await fetch(makeUrl, { method: 'POST', headers: hookHeaders, body: eventBody });
-                  await supabaseRest(sbCtx, 'notification_log', {
-                    method: 'POST',
-                    headers: { Prefer: 'return=minimal' },
-                    body: JSON.stringify({
-                      user_id: sbCtx.userId,
-                      reminder_id: row.id,
-                      channel: 'make_webhook',
-                      status: hookRes.ok ? 'sent' : 'failed',
-                      message: hookRes.ok
-                        ? `Email automation triggered via Make.com for "${row.title}"`
-                        : `Make.com returned HTTP ${hookRes.status} for "${row.title}"`,
-                      error: hookRes.ok ? null : `HTTP ${hookRes.status}`,
-                    }),
-                  }).catch(() => {});
-                } catch {
-                  // Non-blocking webhook error
-                }
-              }
+                  emailMakeEnabled,
+                  inAppEnabled: profiles[0]?.notification_prefs?.inApp !== false,
+                  profileWebhookUrl: profileMakeUrl,
+                },
+                eventKind: 'reminder.created',
+              });
 
-              toolResult = { ok: true, reminder: row };
+              toolResult = {
+                ok: true,
+                reminder: row,
+                emailAutomation: {
+                  dispatched: emailResult.dispatched,
+                  status: emailResult.log.status,
+                  message: emailResult.log.message,
+                  error: emailResult.log.error,
+                },
+              };
               actions.push({
                 id: crypto.randomUUID(),
                 tool: 'create_reminder',

@@ -14,6 +14,8 @@ import {
 import type { Bill, IntegrationHealth, Reminder, ShoppingItem, Task } from '../src/types/index.js';
 import { dispatchReminderWebhook, processDueRemindersLocal } from './automation.js';
 import { POST as analyzeFileHandler } from '../api/ai/analyze-file.js';
+import { POST as reminderCreatedHandler } from '../api/automation/reminder-created.js';
+import { POST as processDueHandler } from '../api/automation/process-due.js';
 import { runGeminiAssistant } from './gemini.js';
 import { readDemoStore, resetDemoStore, writeDemoStore } from './store.js';
 
@@ -433,23 +435,47 @@ app.post('/api/ai/chat', async (req, res) => {
   }
 });
 
-app.post('/api/ai/analyze-file', async (req, res) => {
+async function delegateWebHandler(
+  req: express.Request,
+  res: express.Response,
+  pathName: string,
+  handler: (request: Request) => Promise<Response>,
+  fallbackError: string,
+): Promise<void> {
   try {
-    const webReq = new Request(`http://localhost:${port}/api/ai/analyze-file`, {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (typeof req.headers.authorization === 'string') {
+      headers.Authorization = req.headers.authorization;
+    }
+    const webReq = new Request(`http://localhost:${port}${pathName}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(req.body ?? {}),
     });
-    const webRes = await analyzeFileHandler(webReq);
+    const webRes = await handler(webReq);
     const data = await webRes.json();
     res.status(webRes.status).json(data);
   } catch (err) {
-    res.status(500).json({ error: err instanceof Error ? err.message : 'File analysis error.' });
+    res.status(500).json({ error: err instanceof Error ? err.message : fallbackError });
   }
-});
+}
+
+app.post('/api/ai/analyze-file', (req, res) =>
+  delegateWebHandler(req, res, '/api/ai/analyze-file', analyzeFileHandler, 'File analysis error.'),
+);
 
 // Automation endpoints
 app.post('/api/automation/reminder-created', async (req, res) => {
+  if (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')) {
+    return delegateWebHandler(
+      req,
+      res,
+      '/api/automation/reminder-created',
+      reminderCreatedHandler,
+      'Webhook dispatch failed.',
+    );
+  }
+
   const isTest = req.body?.test === true;
   const userEmail = typeof req.body?.user_email === 'string' ? req.body.user_email : undefined;
   const userName = typeof req.body?.user_name === 'string' ? req.body.user_name : undefined;
@@ -484,10 +510,19 @@ app.post('/api/automation/reminder-created', async (req, res) => {
     isTest,
     makeWebhookUrl,
   });
-  res.json({ log });
+  res.json({ dispatched: log.status === 'sent', log });
 });
 
-app.post('/api/automation/process-due', async (_req, res) => {
+app.post('/api/automation/process-due', async (req, res) => {
+  if (typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ')) {
+    return delegateWebHandler(
+      req,
+      res,
+      '/api/automation/process-due',
+      processDueHandler,
+      'Due reminder processing failed.',
+    );
+  }
   const result = await processDueRemindersLocal();
   res.json(result);
 });

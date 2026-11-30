@@ -512,6 +512,33 @@ export async function deleteTask(taskId: string): Promise<void> {
 }
 
 // --- Reminders ---
+async function getSupabaseRequestContext(): Promise<{
+  headers: Record<string, string>;
+  hasSession: boolean;
+  userEmail?: string;
+  userName?: string;
+}> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { headers: {}, hasSession: false };
+  }
+  const [{ data: sessionData }, { data: authData }] = await Promise.all([
+    supabase.auth.getSession(),
+    supabase.auth.getUser(),
+  ]);
+  const token = sessionData.session?.access_token;
+  const authUser = authData.user;
+  const meta = authUser?.user_metadata as
+    | { display_name?: string; full_name?: string; name?: string }
+    | undefined;
+  const userName = meta?.display_name || meta?.full_name || meta?.name || undefined;
+  return {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    hasSession: Boolean(token),
+    userEmail: authUser?.email ?? undefined,
+    userName,
+  };
+}
+
 export async function createReminder(
   userId: string,
   input: {
@@ -542,25 +569,33 @@ export async function createReminder(
     if (error) throw new Error(error.message);
     const reminder = data as Reminder;
     try {
-      const [{ data: sessionData }, { data: authData }] = await Promise.all([
-        supabase.auth.getSession(),
-        supabase.auth.getUser(),
-      ]);
-      const token = sessionData.session?.access_token;
-      const authUser = authData.user;
+      const ctx = await getSupabaseRequestContext();
       const { log } = await apiJson<{ log: NotificationLog }>('/api/automation/reminder-created', {
         method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        headers: ctx.headers,
         body: JSON.stringify({
           reminder,
-          user_email: authUser?.email,
-          user_name: (authUser?.user_metadata?.display_name as string | undefined) || undefined,
+          user_email: ctx.userEmail,
+          user_name: ctx.userName,
           timezone: getLocalTimezone(),
         }),
       });
       return { reminder, log };
-    } catch {
-      return { reminder };
+    } catch (webhookErr) {
+      const detail = webhookErr instanceof Error ? webhookErr.message : 'Email automation request failed';
+      return {
+        reminder,
+        log: {
+          id: createId('log'),
+          user_id: userId,
+          reminder_id: reminder.id,
+          channel: 'make_webhook',
+          status: 'failed',
+          message: `Reminder saved, but email automation request failed: ${detail}`,
+          error: detail,
+          sent_at: new Date().toISOString(),
+        },
+      };
     }
   }
 
@@ -609,6 +644,22 @@ export async function deleteReminder(reminderId: string): Promise<void> {
 
 export async function processDueReminders(): Promise<{ processed: number; notifications: NotificationLog[] }> {
   if (isSupabaseConfigured && supabase) {
+    const ctx = await getSupabaseRequestContext();
+    if (ctx.hasSession) {
+      try {
+        return await apiJson<{ processed: number; notifications: NotificationLog[] }>('/api/automation/process-due', {
+          method: 'POST',
+          headers: ctx.headers,
+          body: JSON.stringify({
+            user_email: ctx.userEmail,
+            user_name: ctx.userName,
+            timezone: getLocalTimezone(),
+          }),
+        });
+      } catch {
+        // Fall back to DB RPC only if API automation route is unavailable
+      }
+    }
     const { data, error } = await supabase.rpc('process_due_reminders_in_app');
     if (error) return { processed: 0, notifications: [] };
     return { processed: Number(data ?? 0), notifications: [] };
@@ -622,32 +673,40 @@ export async function processDueReminders(): Promise<{ processed: number; notifi
   }
 }
 
+export async function sendReminderEmailNow(reminder: Reminder): Promise<{ dispatched: boolean; log: NotificationLog }> {
+  const ctx = await getSupabaseRequestContext();
+  const dueTime = new Date(reminder.remind_at).getTime();
+  const event = !Number.isNaN(dueTime) && dueTime <= Date.now() ? 'reminder.due' : 'reminder.created';
+  const result = await apiJson<{ dispatched?: boolean; log: NotificationLog }>('/api/automation/reminder-created', {
+    method: 'POST',
+    headers: ctx.headers,
+    body: JSON.stringify({
+      reminder,
+      event,
+      user_email: ctx.userEmail,
+      user_name: ctx.userName,
+      timezone: getLocalTimezone(),
+    }),
+  });
+  return {
+    dispatched: Boolean(result.dispatched ?? result.log?.status === 'sent'),
+    log: result.log,
+  };
+}
+
 export async function sendTestMakeEmail(params?: {
   userEmail?: string;
   userName?: string;
   timezone?: string;
   makeWebhookUrl?: string;
 }): Promise<{ dispatched: boolean; log: NotificationLog }> {
-  const headers: Record<string, string> = {};
-  let userEmail = params?.userEmail;
-  let userName = params?.userName;
-
-  if (isSupabaseConfigured && supabase) {
-    const [{ data: sessionData }, { data: authData }] = await Promise.all([
-      supabase.auth.getSession(),
-      supabase.auth.getUser(),
-    ]);
-    const token = sessionData.session?.access_token;
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (!userEmail && authData.user?.email) userEmail = authData.user.email;
-    if (!userName && authData.user?.user_metadata?.display_name) {
-      userName = String(authData.user.user_metadata.display_name);
-    }
-  }
+  const ctx = await getSupabaseRequestContext();
+  const userEmail = params?.userEmail || ctx.userEmail;
+  const userName = params?.userName || ctx.userName;
 
   return await apiJson<{ dispatched: boolean; log: NotificationLog }>('/api/automation/reminder-created', {
     method: 'POST',
-    headers,
+    headers: ctx.headers,
     body: JSON.stringify({
       test: true,
       user_email: userEmail,
