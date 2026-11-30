@@ -149,6 +149,8 @@ export interface ChatMessage {
   content: string;
   timestamp: string;
   actions?: AIProposedAction[];
+  latencyMs?: number;
+  modelUsed?: string;
   error?: boolean;
   retryPrompt?: string;
 }

@@ -15,6 +15,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { AiOrbAvatar, LogoMark, LoopPatternBackdrop } from '@/components/ui/LogoMark';
 import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
 import { SpatialOrb3D } from '@/components/ui/SpatialOrb3D';
+import { Floating3DBackdrop } from '@/components/ui/Floating3DBackdrop';
 
 const demoScript = [
   {
@@ -62,6 +63,7 @@ export function LandingPage() {
           className="hidden dark:block absolute inset-0 w-full h-full object-cover opacity-45"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-ll-bg/55 via-ll-bg/40 to-ll-bg/85" />
+        <Floating3DBackdrop />
         <div className="absolute -top-32 -left-24 w-[30rem] h-[30rem] rounded-full bg-ll-electric/25 blur-3xl animate-aurora" />
         <div className="absolute top-1/4 -right-24 w-[28rem] h-[28rem] rounded-full bg-ll-primary/20 blur-3xl animate-aurora" />
         <div className="absolute -bottom-32 left-1/3 w-[26rem] h-[26rem] rounded-full bg-ll-accent/25 blur-3xl animate-aurora" />

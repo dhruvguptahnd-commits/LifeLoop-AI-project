@@ -87,10 +87,10 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    // Prioritize fastest Flash-Lite models first for sub-2s analysis
-    const primaryModel = process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-3.1-flash-lite';
+    // Prioritize sub-second gemini-flash-lite-latest first for instant extraction
+    const primaryModel = process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-flash-lite-latest';
     const candidates = Array.from(
-      new Set([primaryModel, 'gemini-flash-lite-latest', process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash']),
+      new Set([primaryModel, 'gemini-3.1-flash-lite', process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash']),
     );
 
     for (const model of candidates) {

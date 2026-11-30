@@ -90,6 +90,18 @@ export function DashboardPage() {
     [workspace],
   );
 
+  const overdueCount = useMemo(
+    () => (workspace?.bills ?? []).filter((b) => !b.paid && new Date(b.due_date).getTime() < Date.now()).length,
+    [workspace],
+  );
+
+  const topPriorityTask = useMemo(
+    () =>
+      (workspace?.tasks ?? []).find((t) => !t.completed && t.priority === 'high') ||
+      (workspace?.tasks ?? []).find((t) => !t.completed),
+    [workspace],
+  );
+
   const handleToggleTask = async (taskId: string, currentCompleted: boolean) => {
     try {
       await updateTask(taskId, { completed: !currentCompleted });
@@ -300,6 +312,44 @@ export function DashboardPage() {
           );
         })}
       </section>
+
+      {/* AI Smart Briefing 3D Card */}
+      <Tilt3DCard maxTilt={3} className="ll-glass-card p-4 sm:p-5 border border-ll-electric/45 rounded-[22px]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <SpatialOrb3D size="sm" active />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-ll-primary-accessible uppercase tracking-wider">
+                Live AI Smart Briefing
+              </p>
+              <p className="text-sm font-medium text-ll-navy mt-0.5">
+                {overdueCount > 0 ? (
+                  <>
+                    You have <strong className="text-ll-danger">{overdueCount} overdue bill(s)</strong>
+                    {topPriorityTask ? ` and priority task "${topPriorityTask.title}" waiting.` : ' needing attention.'}
+                  </>
+                ) : topPriorityTask ? (
+                  <>
+                    Next top focus: <strong className="text-ll-navy">&ldquo;{topPriorityTask.title}&rdquo;</strong>
+                    {metrics.upcomingRemindersCount > 0
+                      ? ` · ${metrics.upcomingRemindersCount} reminder(s) queued.`
+                      : ' — schedule looks clear!'}
+                  </>
+                ) : (
+                  'All caught up! Use Voice Copilot to plan tomorrow or upload a bill to auto-extract.'
+                )}
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/assistant"
+            className="ll-btn-primary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 self-start sm:self-auto"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Open Voice Copilot</span>
+          </Link>
+        </div>
+      </Tilt3DCard>
 
       {/* Main Bento Grid */}
       <motion.div

@@ -59,7 +59,7 @@ async function checkGeminiHealth(force = false): Promise<{
   detail: string;
 }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
+  const primaryModel = process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-flash-lite-latest';
   if (!apiKey) {
     return { status: 'not_configured', model: primaryModel, detail: 'GEMINI_API_KEY missing from server environment.' };
   }
@@ -71,7 +71,7 @@ async function checkGeminiHealth(force = false): Promise<{
     };
   }
 
-  const candidates = Array.from(new Set([primaryModel, 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']));
+  const candidates = Array.from(new Set([primaryModel, 'gemini-3.1-flash-lite', process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash']));
   let lastStatus = 0;
 
   for (const candidate of candidates) {

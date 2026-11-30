@@ -4,6 +4,7 @@ import { z } from 'zod';
 const chatRequestSchema = z.object({
   message: z.string().trim().min(1).max(1200),
   timezone: z.string().trim().max(100).optional(),
+  mode: z.enum(['fast', 'deep']).optional(),
   history: z
     .array(
       z.object({
@@ -262,6 +263,7 @@ async function supabaseRest<T>(
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const startedAt = Date.now();
   try {
     const geminiKey = process.env.GEMINI_API_KEY?.trim();
     if (!geminiKey) {
@@ -343,9 +345,16 @@ export async function POST(request: Request): Promise<Response> {
     }));
     contents.push({ role: 'user', parts: [{ text: parsed.data.message }] });
 
-    const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
+    const isDeepMode = parsed.data.mode === 'deep';
+    const primaryModel = isDeepMode
+      ? process.env.GEMINI_MODEL?.trim() || 'gemini-3.1-flash-lite'
+      : process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-flash-lite-latest';
     const fallbackModels = Array.from(
-      new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']),
+      new Set(
+        isDeepMode
+          ? [primaryModel, 'gemini-flash-lite-latest', 'gemini-3.5-flash']
+          : [primaryModel, 'gemini-3.1-flash-lite', 'gemini-3.5-flash'],
+      ),
     );
     let activeModel = primaryModel;
 
@@ -354,7 +363,7 @@ export async function POST(request: Request): Promise<Response> {
       payloadContents: Array<Record<string, unknown>>,
     ) => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 14_000);
+      const timeout = setTimeout(() => controller.abort(), isDeepMode ? 12_000 : 7_500);
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`,
@@ -792,14 +801,24 @@ export async function POST(request: Request): Promise<Response> {
         secondResp.candidates?.[0]?.content?.parts?.find((part) => typeof part.text === 'string')?.text ??
         'Done!';
 
-      return Response.json({ reply: replyText, actions });
+      return Response.json({
+        reply: replyText,
+        actions,
+        latencyMs: Date.now() - startedAt,
+        modelUsed: activeModel,
+      });
     }
 
     const replyText =
       modelParts.find((part) => typeof part.text === 'string')?.text ??
       'Could you clarify what you would like me to schedule or organize?';
 
-    return Response.json({ reply: replyText, actions: [] });
+    return Response.json({
+      reply: replyText,
+      actions: [],
+      latencyMs: Date.now() - startedAt,
+      modelUsed: activeModel,
+    });
   } catch (err) {
     const status = (err as { status?: number })?.status ?? 500;
     const message = err instanceof Error ? err.message : 'Unexpected server error.';

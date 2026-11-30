@@ -102,9 +102,9 @@ export async function runGeminiAssistant(params: {
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
 }): Promise<{ reply: string; actions: AIProposedAction[] }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
+  const primaryModel = process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-flash-lite-latest';
   const fallbackModels = Array.from(
-    new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.6-flash']),
+    new Set([primaryModel, 'gemini-3.1-flash-lite', process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash']),
   );
 
   if (!apiKey) {

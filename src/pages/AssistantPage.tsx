@@ -80,6 +80,7 @@ export function AssistantPage() {
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceLang, setVoiceLang] = useState('en-IN');
+  const [aiMode, setAiMode] = useState<'fast' | 'deep'>('fast');
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
@@ -142,11 +143,14 @@ export function AssistantPage() {
         .slice(-10)
         .map((m) => ({ role: m.role, content: m.content }));
 
+      const t0 = performance.now();
       const res = await sendAssistantMessage({
         message: trimmed,
         timezone,
+        mode: aiMode,
         history: historyPayload.slice(0, -1),
       });
+      const clientMs = Math.round(performance.now() - t0);
 
       const assistantMsg: ChatMessage = {
         id: createId('msg'),
@@ -154,6 +158,8 @@ export function AssistantPage() {
         content: res.reply,
         timestamp: new Date().toISOString(),
         actions: res.actions,
+        latencyMs: res.latencyMs ?? clientMs,
+        modelUsed: res.modelUsed,
       };
       setMessages((prev) => [...prev, assistantMsg]);
 
@@ -320,6 +326,31 @@ export function AssistantPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <div className="inline-flex p-0.5 rounded-xl bg-ll-bg-2 border border-ll-border">
+            <button
+              type="button"
+              onClick={() => setAiMode('fast')}
+              className={cn(
+                'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all inline-flex items-center gap-1',
+                aiMode === 'fast' ? 'll-btn-primary text-white' : 'text-ll-muted hover:text-ll-navy',
+              )}
+            >
+              <Zap className="w-3 h-3" />
+              Turbo
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiMode('deep')}
+              className={cn(
+                'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all inline-flex items-center gap-1',
+                aiMode === 'deep' ? 'll-btn-primary text-white' : 'text-ll-muted hover:text-ll-navy',
+              )}
+            >
+              <Sparkles className="w-3 h-3" />
+              Deep
+            </button>
+          </div>
+
           <select
             aria-label="Voice language"
             value={voiceLang}
@@ -450,6 +481,12 @@ export function AssistantPage() {
                 <p className="text-[10px] font-mono text-ll-muted">
                   {formatDateTimeInTz(msg.timestamp, timezone, 'h:mm a')}
                 </p>
+                {msg.role === 'assistant' && typeof msg.latencyMs === 'number' && !msg.error && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-ll-bg-2 border border-ll-border font-mono text-[10px] text-ll-primary-accessible">
+                    <Zap className="w-2.5 h-2.5" />
+                    {(msg.latencyMs / 1000).toFixed(2)}s
+                  </span>
+                )}
                 {msg.role === 'assistant' && !msg.error && ttsSupported && (
                   <button
                     type="button"
@@ -468,10 +505,15 @@ export function AssistantPage() {
         {sending && (
           <div className="flex items-center gap-3">
             <AiOrbAvatar size="sm" />
-            <div className="px-4 py-3 rounded-2xl bg-ll-bg-2 border border-ll-border flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-ll-primary animate-bounce" />
-              <span className="w-2 h-2 rounded-full bg-ll-electric animate-bounce [animation-delay:120ms]" />
-              <span className="w-2 h-2 rounded-full bg-ll-accent animate-bounce [animation-delay:240ms]" />
+            <div className="px-4 py-2.5 rounded-2xl bg-ll-bg-2 border border-ll-border flex items-center gap-2.5">
+              <div className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-ll-primary animate-bounce" />
+                <span className="w-2 h-2 rounded-full bg-ll-electric animate-bounce [animation-delay:120ms]" />
+                <span className="w-2 h-2 rounded-full bg-ll-accent animate-bounce [animation-delay:240ms]" />
+              </div>
+              <span className="text-xs font-medium text-ll-muted">
+                {aiMode === 'fast' ? 'Responding in Turbo mode...' : 'Analyzing workspace deeply...'}
+              </span>
             </div>
           </div>
         )}

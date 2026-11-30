@@ -28,6 +28,7 @@ import { formatDateTimeInTz } from '@/utils/dateUtils';
 import { cn } from '@/lib/utils';
 import { LogoMark } from '@/components/ui/LogoMark';
 import { CommandPalette } from '@/components/layout/CommandPalette';
+import { Floating3DBackdrop } from '@/components/ui/Floating3DBackdrop';
 
 export function AppShell() {
   const [collapsed, setCollapsed] = useState(false);
@@ -119,6 +120,7 @@ export function AppShell() {
         )}
         <div className="absolute inset-0 bg-gradient-to-br from-ll-bg/65 via-ll-bg/45 to-ll-bg-2/70" />
         <div className="absolute inset-0 ll-mesh-grid" />
+        <Floating3DBackdrop />
         <div className="absolute -top-28 -right-16 w-96 h-96 rounded-full bg-ll-electric/15 blur-3xl animate-aurora" />
         <div className="absolute bottom-0 left-1/4 w-80 h-80 rounded-full bg-ll-primary/10 blur-3xl animate-aurora" />
       </div>

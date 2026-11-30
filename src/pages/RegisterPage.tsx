@@ -10,6 +10,8 @@ import { registerSchema } from '@/lib/validation';
 import { LogoMark } from '@/components/ui/LogoMark';
 import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
 import { SpatialOrb3D } from '@/components/ui/SpatialOrb3D';
+import { Floating3DBackdrop } from '@/components/ui/Floating3DBackdrop';
+import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
 
 type RegisterValues = {
   display_name: string;
@@ -26,8 +28,9 @@ export function RegisterPage() {
     alreadyRegistered?: boolean;
   } | null>(null);
   const [resending, setResending] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
-  const { signUp, resendConfirmation } = useAuth();
+  const { signUp, signInWithGoogle, resendConfirmation } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
 
@@ -96,6 +99,8 @@ export function RegisterPage() {
           className="hidden dark:block absolute inset-0 w-full h-full object-cover opacity-55"
         />
         <div className="absolute inset-0 bg-gradient-to-br from-ll-bg/55 via-ll-bg/35 to-ll-bg-2/75" />
+        <div className="absolute inset-0 ll-mesh-grid" />
+        <Floating3DBackdrop />
         <div className="absolute -top-24 -left-20 w-96 h-96 rounded-full bg-ll-primary/25 blur-3xl animate-aurora" />
         <div className="absolute -bottom-24 -right-16 w-96 h-96 rounded-full bg-ll-electric/30 blur-3xl animate-aurora" />
       </div>
@@ -159,7 +164,29 @@ export function RegisterPage() {
 
           <div>
             <h2 className="font-display font-bold text-2xl text-ll-navy">Create your account</h2>
-            <p className="text-sm text-ll-muted mt-1">Set up your profile and launch your dashboard.</p>
+            <p className="text-sm text-ll-muted mt-1">Continue instantly with Gmail or create a password account.</p>
+          </div>
+
+          <GoogleSignInButton
+            onClick={async () => {
+              setGoogleLoading(true);
+              setServerError(null);
+              try {
+                await signInWithGoogle();
+              } catch (err) {
+                setServerError(err instanceof Error ? err.message : 'Could not connect with Google.');
+              } finally {
+                setGoogleLoading(false);
+              }
+            }}
+            disabled={googleLoading || isSubmitting}
+            label={googleLoading ? 'Connecting to Google...' : 'Sign up with Google (Gmail)'}
+          />
+
+          <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider font-semibold text-ll-muted">
+            <span className="h-px flex-1 bg-ll-border" />
+            <span>or register with email</span>
+            <span className="h-px flex-1 bg-ll-border" />
           </div>
 
           {serverError && (

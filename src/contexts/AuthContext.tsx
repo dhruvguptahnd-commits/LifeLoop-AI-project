@@ -9,6 +9,7 @@ export interface AuthUser {
   id: string;
   email: string;
   displayName: string;
+  avatarUrl?: string;
 }
 
 export interface SignUpResult {
@@ -23,6 +24,8 @@ interface AuthContextValue {
   mode: AppMode;
   missingConfigReason: string | null;
   signIn: (email: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  signInWithMagicLink: (email: string) => Promise<void>;
   signUp: (displayName: string, email: string, password: string) => Promise<SignUpResult>;
   resendConfirmation: (email: string) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
@@ -36,11 +39,17 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 function mapSupabaseUser(sUser: User | null | undefined): AuthUser | null {
   if (!sUser) return null;
+  const meta = sUser.user_metadata as Record<string, unknown> | undefined;
   return {
     id: sUser.id,
     email: sUser.email ?? '',
     displayName:
-      (sUser.user_metadata?.display_name as string | undefined) || sUser.email?.split('@')[0] || 'Member',
+      (meta?.display_name as string | undefined) ||
+      (meta?.full_name as string | undefined) ||
+      (meta?.name as string | undefined) ||
+      sUser.email?.split('@')[0] ||
+      'Member',
+    avatarUrl: (meta?.avatar_url as string | undefined) || (meta?.picture as string | undefined),
   };
 }
 
@@ -48,6 +57,10 @@ function formatAuthError(err: { message?: string; code?: string; status?: number
   const raw = (err.message || '').trim();
   const code = (err.code || '').toLowerCase();
   const lower = raw.toLowerCase();
+
+  if (lower.includes('provider is not enabled') || lower.includes('unsupported provider')) {
+    return 'Google / Gmail OAuth is not enabled yet in Supabase Dashboard (Authentication -> Providers -> Google). You can use Passwordless Gmail Magic Link or Email + Password right now, or enable Google OAuth in Supabase.';
+  }
 
   if (code === 'over_email_send_rate_limit' || lower.includes('rate limit')) {
     return 'Email rate limit reached on Supabase built-in mail (approx. 2 emails/hour). Check your inbox/spam for the earlier confirmation link, wait a few minutes, or disable "Confirm email" in Supabase Dashboard -> Authentication -> Providers -> Email for local testing.';
@@ -143,6 +156,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
         localStorage.setItem(DEMO_SESSION_KEY, JSON.stringify(demoUser));
         setUser(demoUser);
+      },
+      async signInWithGoogle() {
+        if (!isSupabaseConfigured || !supabase) {
+          throw new Error('Google Sign-In requires Supabase Cloud Auth. Use Demo Mode below in offline mode.');
+        }
+        const { error } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: {
+            redirectTo: `${window.location.origin}/dashboard`,
+            queryParams: {
+              access_type: 'offline',
+              prompt: 'select_account',
+            },
+          },
+        });
+        if (error) throw new Error(formatAuthError(error));
+      },
+      async signInWithMagicLink(email) {
+        if (!isSupabaseConfigured || !supabase) {
+          throw new Error('Magic link sign-in requires Supabase Cloud Auth.');
+        }
+        const cleanEmail = email.trim();
+        const { error } = await supabase.auth.signInWithOtp({
+          email: cleanEmail,
+          options: {
+            emailRedirectTo: `${window.location.origin}/dashboard`,
+          },
+        });
+        if (error) throw new Error(formatAuthError(error));
       },
       async signUp(displayName, email, password) {
         if (isSupabaseConfigured && supabase) {

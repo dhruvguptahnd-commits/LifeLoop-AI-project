@@ -909,14 +909,20 @@ export async function deleteBill(billId: string): Promise<void> {
 export async function sendAssistantMessage(params: {
   message: string;
   timezone: string;
+  mode?: 'fast' | 'deep';
   history: Array<{ role: 'user' | 'assistant'; content: string }>;
-}): Promise<{ reply: string; actions: AIProposedAction[] }> {
+}): Promise<{ reply: string; actions: AIProposedAction[]; latencyMs?: number; modelUsed?: string }> {
   if (isSupabaseConfigured && supabase) {
     const { data: sessionData } = await supabase.auth.getSession();
     const token = sessionData.session?.access_token;
     if (token) {
       try {
-        return await apiJson<{ reply: string; actions: AIProposedAction[] }>('/api/ai/chat', {
+        return await apiJson<{
+          reply: string;
+          actions: AIProposedAction[];
+          latencyMs?: number;
+          modelUsed?: string;
+        }>('/api/ai/chat', {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
           body: JSON.stringify(params),
@@ -950,7 +956,12 @@ export async function sendAssistantMessage(params: {
     throw new Error(error?.message || 'AI Assistant unavailable.');
   }
 
-  return await apiJson<{ reply: string; actions: AIProposedAction[] }>('/api/ai/chat', {
+  return await apiJson<{
+    reply: string;
+    actions: AIProposedAction[];
+    latencyMs?: number;
+    modelUsed?: string;
+  }>('/api/ai/chat', {
     method: 'POST',
     body: JSON.stringify(params),
   });

@@ -23,6 +23,8 @@ import { loginSchema } from '@/lib/validation';
 import { LogoMark } from '@/components/ui/LogoMark';
 import { Tilt3DCard } from '@/components/ui/Tilt3DCard';
 import { SpatialOrb3D } from '@/components/ui/SpatialOrb3D';
+import { Floating3DBackdrop } from '@/components/ui/Floating3DBackdrop';
+import { GoogleSignInButton } from '@/components/ui/GoogleSignInButton';
 
 type LoginFormValues = {
   email: string;
@@ -36,8 +38,19 @@ export function LoginPage() {
   const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
   const [resettingPw, setResettingPw] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [magicLoading, setMagicLoading] = useState(false);
 
-  const { signIn, resendConfirmation, sendPasswordReset, enterDemoMode, mode, missingConfigReason } = useAuth();
+  const {
+    signIn,
+    signInWithGoogle,
+    signInWithMagicLink,
+    resendConfirmation,
+    sendPasswordReset,
+    enterDemoMode,
+    mode,
+    missingConfigReason,
+  } = useAuth();
   const { pushToast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -116,6 +129,39 @@ export function LoginPage() {
     }
   };
 
+  const handleGoogleSignIn = async () => {
+    setGoogleLoading(true);
+    setServerError(null);
+    setInfoMessage(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'Could not connect with Google.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleMagicLink = async () => {
+    const email = getValues('email').trim();
+    if (!email || !email.includes('@')) {
+      setServerError('Enter your Gmail / email address below first, then click Gmail Magic Link.');
+      return;
+    }
+    setMagicLoading(true);
+    setServerError(null);
+    setInfoMessage(null);
+    try {
+      await signInWithMagicLink(email);
+      setInfoMessage(`Instant sign-in link sent to ${email}. Open your Gmail inbox and click the link to log in!`);
+      pushToast({ kind: 'success', title: 'Magic login link sent!' });
+    } catch (err) {
+      setServerError(err instanceof Error ? err.message : 'Could not send magic link.');
+    } finally {
+      setMagicLoading(false);
+    }
+  };
+
   const handleDemoEnter = async () => {
     setServerError(null);
     try {
@@ -146,6 +192,8 @@ export function LoginPage() {
           className="hidden dark:block absolute inset-0 w-full h-full object-cover opacity-55"
         />
         <div className="absolute inset-0 bg-gradient-to-br from-ll-bg/55 via-ll-bg/35 to-ll-bg-2/75" />
+        <div className="absolute inset-0 ll-mesh-grid" />
+        <Floating3DBackdrop />
         <div className="absolute -top-24 -left-20 w-96 h-96 rounded-full bg-ll-primary/25 blur-3xl animate-aurora" />
         <div className="absolute -bottom-24 -right-16 w-96 h-96 rounded-full bg-ll-electric/30 blur-3xl animate-aurora" />
       </div>
@@ -260,7 +308,32 @@ export function LoginPage() {
 
           <div>
             <h2 className="font-display font-bold text-2xl sm:text-3xl text-ll-navy">Welcome back</h2>
-            <p className="text-sm text-ll-muted mt-1">Sign in to continue to your LifeLoop workspace.</p>
+            <p className="text-sm text-ll-muted mt-1">Sign in directly with Gmail or your LifeLoop account.</p>
+          </div>
+
+          <div className="space-y-2.5">
+            <GoogleSignInButton
+              onClick={handleGoogleSignIn}
+              disabled={googleLoading || isSubmitting}
+              label={googleLoading ? 'Connecting to Google...' : 'Continue with Google (Gmail)'}
+            />
+            {mode === 'full' && (
+              <button
+                type="button"
+                onClick={handleMagicLink}
+                disabled={magicLoading}
+                className="w-full py-2 px-3 rounded-xl bg-ll-bg-2/80 border border-ll-electric/35 text-xs font-semibold text-ll-primary-accessible hover:border-ll-electric transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{magicLoading ? 'Sending instant Gmail link...' : 'Or send 1-Click Gmail Magic Link (no password)'}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider font-semibold text-ll-muted">
+            <span className="h-px flex-1 bg-ll-border" />
+            <span>or sign in with email</span>
+            <span className="h-px flex-1 bg-ll-border" />
           </div>
 
           {serverError && (
