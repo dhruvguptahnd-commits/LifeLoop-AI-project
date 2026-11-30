@@ -87,15 +87,23 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    // Prioritize sub-second gemini-flash-lite-latest first for instant extraction
-    const primaryModel = process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-flash-lite-latest';
+    // Prioritize gemini-3.5-flash (with bounded thinkingBudget for fast deep OCR/extraction), falling back to 3.1-flash-lite
+    const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
     const candidates = Array.from(
-      new Set([primaryModel, 'gemini-3.1-flash-lite', process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash']),
+      new Set([primaryModel, 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']),
     );
 
     for (const model of candidates) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), imageBase64 ? 15_000 : 10_000);
+      const timeout = setTimeout(() => controller.abort(), imageBase64 ? 16_000 : 12_000);
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.1,
+        maxOutputTokens: 1000,
+        responseMimeType: 'application/json',
+      };
+      if (model.includes('3.5') || model.includes('2.5')) {
+        generationConfig.thinkingConfig = { thinkingBudget: 256 };
+      }
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -107,11 +115,7 @@ export async function POST(request: Request): Promise<Response> {
             },
             body: JSON.stringify({
               contents: [{ role: 'user', parts }],
-              generationConfig: {
-                temperature: 0.1,
-                maxOutputTokens: 900,
-                responseMimeType: 'application/json',
-              },
+              generationConfig,
             }),
             signal: controller.signal,
           },

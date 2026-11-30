@@ -345,15 +345,16 @@ export async function POST(request: Request): Promise<Response> {
     }));
     contents.push({ role: 'user', parts: [{ text: parsed.data.message }] });
 
-    const isDeepMode = parsed.data.mode === 'deep';
-    const primaryModel = isDeepMode
-      ? process.env.GEMINI_MODEL?.trim() || 'gemini-3.1-flash-lite'
-      : process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-flash-lite-latest';
+    const isTurboMode = parsed.data.mode === 'fast';
+    const configuredPrimary = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
+    const primaryModel = isTurboMode
+      ? process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-3.1-flash-lite'
+      : configuredPrimary;
     const fallbackModels = Array.from(
       new Set(
-        isDeepMode
-          ? [primaryModel, 'gemini-flash-lite-latest', 'gemini-3.5-flash']
-          : [primaryModel, 'gemini-3.1-flash-lite', 'gemini-3.5-flash'],
+        isTurboMode
+          ? [primaryModel, 'gemini-flash-lite-latest', configuredPrimary]
+          : [primaryModel, 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest'],
       ),
     );
     let activeModel = primaryModel;
@@ -363,7 +364,16 @@ export async function POST(request: Request): Promise<Response> {
       payloadContents: Array<Record<string, unknown>>,
     ) => {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), isDeepMode ? 12_000 : 7_500);
+      const timeout = setTimeout(() => controller.abort(), isTurboMode ? 6_000 : 7_500);
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0.15,
+        maxOutputTokens: 900,
+      };
+      if (targetModel.includes('3.5') || targetModel.includes('2.5')) {
+        generationConfig.thinkingConfig = {
+          thinkingBudget: isTurboMode ? 0 : 256,
+        };
+      }
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`,
@@ -377,7 +387,7 @@ export async function POST(request: Request): Promise<Response> {
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents: payloadContents,
               tools: [{ functionDeclarations: toolDeclarations }],
-              generationConfig: { temperature: 0.15, maxOutputTokens: 900 },
+              generationConfig,
             }),
             signal: controller.signal,
           },
@@ -421,7 +431,8 @@ export async function POST(request: Request): Promise<Response> {
         } catch (err) {
           lastErr = err;
           const status = (err as { status?: number })?.status;
-          if (status === 404 || status === 429 || status === 503) {
+          const isAbort = err instanceof Error && (err.name === 'AbortError' || /abort/i.test(err.message));
+          if (isAbort || status === 400 || status === 404 || status === 429 || status === 500 || status === 503) {
             continue;
           }
           throw err;

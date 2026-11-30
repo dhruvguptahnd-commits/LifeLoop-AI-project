@@ -80,7 +80,7 @@ export function AssistantPage() {
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
   const [voiceLang, setVoiceLang] = useState('en-IN');
-  const [aiMode, setAiMode] = useState<'fast' | 'deep'>('fast');
+  const [aiMode, setAiMode] = useState<'fast' | 'deep'>('deep');
   const [autoSpeak, setAutoSpeak] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const threadRef = useRef<HTMLDivElement | null>(null);
@@ -329,17 +329,6 @@ export function AssistantPage() {
           <div className="inline-flex p-0.5 rounded-xl bg-ll-bg-2 border border-ll-border">
             <button
               type="button"
-              onClick={() => setAiMode('fast')}
-              className={cn(
-                'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all inline-flex items-center gap-1',
-                aiMode === 'fast' ? 'll-btn-primary text-white' : 'text-ll-muted hover:text-ll-navy',
-              )}
-            >
-              <Zap className="w-3 h-3" />
-              Turbo
-            </button>
-            <button
-              type="button"
               onClick={() => setAiMode('deep')}
               className={cn(
                 'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all inline-flex items-center gap-1',
@@ -347,7 +336,18 @@ export function AssistantPage() {
               )}
             >
               <Sparkles className="w-3 h-3" />
-              Deep
+              3.5 Flash
+            </button>
+            <button
+              type="button"
+              onClick={() => setAiMode('fast')}
+              className={cn(
+                'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all inline-flex items-center gap-1',
+                aiMode === 'fast' ? 'll-btn-primary text-white' : 'text-ll-muted hover:text-ll-navy',
+              )}
+            >
+              <Zap className="w-3 h-3" />
+              Fast Lite
             </button>
           </div>
 
@@ -512,7 +512,7 @@ export function AssistantPage() {
                 <span className="w-2 h-2 rounded-full bg-ll-accent animate-bounce [animation-delay:240ms]" />
               </div>
               <span className="text-xs font-medium text-ll-muted">
-                {aiMode === 'fast' ? 'Responding in Turbo mode...' : 'Analyzing workspace deeply...'}
+                {aiMode === 'fast' ? 'Responding in Fast Lite mode...' : 'Analyzing deeply with Gemini 3.5 Flash...'}
               </span>
             </div>
           </div>

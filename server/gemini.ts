@@ -102,9 +102,9 @@ export async function runGeminiAssistant(params: {
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
 }): Promise<{ reply: string; actions: AIProposedAction[] }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const primaryModel = process.env.GEMINI_FAST_MODEL?.trim() || 'gemini-flash-lite-latest';
+  const primaryModel = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
   const fallbackModels = Array.from(
-    new Set([primaryModel, 'gemini-3.1-flash-lite', process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash']),
+    new Set([primaryModel, 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-flash-lite-latest']),
   );
 
   if (!apiKey) {
@@ -145,7 +145,14 @@ export async function runGeminiAssistant(params: {
 
   const callGeminiWithModel = async (targetModel: string, payloadContents: Array<Record<string, unknown>>) => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20_000);
+    const timeout = setTimeout(() => controller.abort(), 9_000);
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.15,
+      maxOutputTokens: 900,
+    };
+    if (targetModel.includes('3.5') || targetModel.includes('2.5')) {
+      generationConfig.thinkingConfig = { thinkingBudget: 256 };
+    }
     try {
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`,
@@ -159,7 +166,7 @@ export async function runGeminiAssistant(params: {
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents: payloadContents,
             tools: [{ functionDeclarations: toolDeclarations }],
-            generationConfig: { temperature: 0.25 },
+            generationConfig,
           }),
           signal: controller.signal,
         },
