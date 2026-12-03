@@ -39,6 +39,7 @@ import {
   deleteReminder,
   deleteTask,
   openAttachment,
+  processDueReminders,
   resolveAttachmentPreview,
   sendReminderEmailNow,
   updateTask,
@@ -126,6 +127,7 @@ export function TasksPage() {
   const [remError, setRemError] = useState<string | null>(null);
   const [savingRem, setSavingRem] = useState(false);
   const [sendingEmailId, setSendingEmailId] = useState<string | null>(null);
+  const [checkingDue, setCheckingDue] = useState(false);
 
   // Confirm delete state
   const [deleteTarget, setDeleteTarget] = useState<{ kind: 'task' | 'reminder'; id: string; title: string } | null>(
@@ -437,6 +439,44 @@ export function TasksPage() {
       });
     } finally {
       setSendingEmailId(null);
+    }
+  };
+
+  const handleCheckDueReminders = async () => {
+    setCheckingDue(true);
+    try {
+      const res = await processDueReminders();
+      await invalidateWorkspace();
+      if (res.processed === 0) {
+        pushToast({
+          kind: 'info',
+          title: 'No due reminders right now',
+          description: 'All upcoming reminders are still ahead of schedule.',
+        });
+      } else {
+        const failedNote = res.notifications.find((n) => n.status === 'failed');
+        if (failedNote) {
+          pushToast({
+            kind: 'error',
+            title: `Processed ${res.processed} reminder(s), email failed`,
+            description: failedNote.error ? `${failedNote.message} (${failedNote.error})` : failedNote.message,
+          });
+        } else {
+          pushToast({
+            kind: 'success',
+            title: `Processed ${res.processed} due reminder(s)`,
+            description: 'Due alerts and Make.com email triggers dispatched.',
+          });
+        }
+      }
+    } catch (err) {
+      pushToast({
+        kind: 'error',
+        title: 'Due check failed',
+        description: (err as Error).message,
+      });
+    } finally {
+      setCheckingDue(false);
     }
   };
 
@@ -835,7 +875,19 @@ export function TasksPage() {
                       : 'Sign in with email to receive Make.com email alerts'}
                 </p>
               </div>
-              <span className="text-xs font-mono text-ll-muted tabular-nums">{reminders.length}</span>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCheckDueReminders}
+                  disabled={checkingDue}
+                  title="Check and dispatch due reminders now"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-ll-border text-[11px] font-semibold text-ll-navy hover:border-ll-electric disabled:opacity-50"
+                >
+                  <BellRing className={cn('w-3 h-3', checkingDue && 'animate-pulse')} />
+                  {checkingDue ? 'Checking...' : 'Check due'}
+                </button>
+                <span className="text-xs font-mono text-ll-muted tabular-nums">{reminders.length}</span>
+              </div>
             </div>
 
             {reminders.length === 0 ? (

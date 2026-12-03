@@ -386,12 +386,21 @@ export function SettingsPage() {
                       });
                       await invalidateWorkspace();
                       pushToast({
-                        kind: res.log.status === 'sent' ? 'success' : 'info',
+                        kind:
+                          res.log.status === 'sent'
+                            ? 'success'
+                            : res.log.status === 'failed'
+                              ? 'error'
+                              : 'info',
                         title:
                           res.log.status === 'sent'
                             ? 'Test email triggered via Make.com'
-                            : 'Make.com webhook not configured',
-                        description: res.log.message,
+                            : res.log.status === 'failed'
+                              ? 'Test email failed'
+                              : res.log.status === 'skipped'
+                                ? 'Email alerts paused'
+                                : 'Make.com webhook not configured',
+                        description: res.log.error ? `${res.log.message} (${res.log.error})` : res.log.message,
                       });
                     } catch (err) {
                       pushToast({
